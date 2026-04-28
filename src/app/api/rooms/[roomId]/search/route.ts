@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { spotifyApi } from "@/lib/spotify";
+import { getRoom, isRoomOpen } from "@/lib/rooms";
 
 type SpotifySearchResponse = {
   tracks: {
@@ -18,6 +19,13 @@ type SpotifySearchResponse = {
 };
 
 export async function GET(req: NextRequest, { params }: { params: { roomId: string } }) {
+  const room = await getRoom(params.roomId);
+  if (!room) return NextResponse.json({ error: "Room not found" }, { status: 404 });
+  const status = isRoomOpen(room);
+  if (!status.open) {
+    return NextResponse.json({ error: "Room is closed", closed: true, status }, { status: 403 });
+  }
+
   const q = new URL(req.url).searchParams.get("q")?.trim() ?? "";
   if (!q) return NextResponse.json({ items: [] });
 

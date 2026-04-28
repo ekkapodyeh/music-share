@@ -16,6 +16,7 @@ export default function AdminDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [manageRoom, setManageRoom] = useState<RoomRow | null>(null);
 
   async function loadRooms() {
     try {
@@ -70,7 +71,7 @@ export default function AdminDashboard() {
                 <span className={`pill ${r.connected ? "ok" : "warn"}`}>
                   {r.connected ? "✓ Connected" : "Not connected"}
                 </span>
-                <a className="btn" href={`/admin/${r.id}`}>จัดการ</a>
+                <button className="btn" onClick={() => setManageRoom(r)}>จัดการ</button>
                 <a className="btn" href={`/r/${r.id}`} target="_blank" rel="noreferrer">เปิดห้อง ↗</a>
               </li>
             ))}
@@ -90,8 +91,83 @@ export default function AdminDashboard() {
         />
       ) : null}
 
+      {manageRoom ? (
+        <ManageRoomModal
+          room={manageRoom}
+          onClose={() => setManageRoom(null)}
+        />
+      ) : null}
+
       {error ? <div className="toast error">{error}</div> : null}
       {message ? <div className="toast success">{message}</div> : null}
+    </div>
+  );
+}
+
+function ManageRoomModal({ room, onClose }: { room: RoomRow; onClose: () => void }) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await fetch(`/api/rooms/${room.id}/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setErr(j.error ?? "Wrong password");
+        return;
+      }
+      window.location.href = `/admin/${room.id}`;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>🔒 จัดการห้อง: {room.name}</h2>
+          <button className="btn-mini" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        <form onSubmit={submit} className="modal-body">
+          {!room.hasPassword ? (
+            <p className="pill warn" style={{ display: "inline-flex" }}>
+              ห้องนี้ไม่มีรหัสผ่าน (legacy) — กดเข้าได้เลย
+            </p>
+          ) : (
+            <p style={{ color: "var(--muted)", margin: 0, fontSize: 14 }}>
+              ใส่รหัสผ่านของห้องเพื่อเข้าหน้าจัดการ
+            </p>
+          )}
+          <label className="modal-label">
+            รหัสผ่านห้อง
+            <input
+              type="password"
+              className="input"
+              placeholder="Room password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoFocus
+              disabled={!room.hasPassword}
+            />
+          </label>
+          {err ? <p style={{ color: "var(--danger)", margin: 0 }}>{err}</p> : null}
+          <div className="modal-actions">
+            <button type="button" className="btn" onClick={onClose} disabled={busy}>ยกเลิก</button>
+            <button type="submit" className="btn primary" disabled={busy || (room.hasPassword && !password)}>
+              {busy ? "…" : "เข้าจัดการ"}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

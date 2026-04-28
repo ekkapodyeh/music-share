@@ -14,21 +14,56 @@ export function isKvConfigured(): boolean {
   );
 }
 
+export type Schedule = {
+  enabled?: boolean; // master switch; defaults true
+  opensAt?: number;  // ms epoch
+  closesAt?: number; // ms epoch
+};
+
 export type Room = {
   id: string;
   name: string;
   createdAt: number;
   passwordHash?: string;
+  schedule?: Schedule;
 };
 
-export type RoomPublic = Omit<Room, "passwordHash"> & { hasPassword: boolean };
+export type RoomOpenStatus = {
+  open: boolean;
+  reason?: "manually_closed" | "before_opening" | "after_closing";
+  opensAt?: number;
+  closesAt?: number;
+  enabled?: boolean;
+};
+
+export type RoomPublic = Omit<Room, "passwordHash"> & {
+  hasPassword: boolean;
+  status: RoomOpenStatus;
+};
+
+export function isRoomOpen(room: Room): RoomOpenStatus {
+  const s = room.schedule;
+  const enabled = s?.enabled !== false;
+  const base = {
+    enabled,
+    opensAt: s?.opensAt,
+    closesAt: s?.closesAt
+  };
+  if (!enabled) return { open: false, reason: "manually_closed", ...base };
+  const now = Date.now();
+  if (s?.opensAt && now < s.opensAt) return { open: false, reason: "before_opening", ...base };
+  if (s?.closesAt && now > s.closesAt) return { open: false, reason: "after_closing", ...base };
+  return { open: true, ...base };
+}
 
 export function toRoomPublic(r: Room): RoomPublic {
   return {
     id: r.id,
     name: r.name,
     createdAt: r.createdAt,
-    hasPassword: !!r.passwordHash
+    schedule: r.schedule,
+    hasPassword: !!r.passwordHash,
+    status: isRoomOpen(r)
   };
 }
 
@@ -80,6 +115,21 @@ export async function createRoom(name: string, password: string): Promise<Room> 
   };
   await Promise.all([kv.set(ROOM_KEY(id), room), kv.sadd(ROOMS_INDEX, id)]);
   return room;
+}
+
+export async function updateRoomSchedule(id: string, schedule: Schedule): Promise<void> {
+  const room = await getRoom(id);
+  if (!room) throw new Error("Room not found");
+  // Sanitize incoming values
+  const clean: Schedule = {};
+  if (typeof schedule.enabled === "boolean") clean.enabled = schedule.enabled;
+  if (typeof schedule.opensAt === "number" && Number.isFinite(schedule.opensAt)) {
+    clean.opensAt = schedule.opensAt;
+  }
+  if (typeof schedule.closesAt === "number" && Number.isFinite(schedule.closesAt)) {
+    clean.closesAt = schedule.closesAt;
+  }
+  await kv.set(ROOM_KEY(id), { ...room, schedule: clean });
 }
 
 export async function updateRoomPassword(id: string, newPassword: string): Promise<void> {

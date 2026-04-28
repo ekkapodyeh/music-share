@@ -2,12 +2,20 @@
 
 import { useEffect, useState } from "react";
 
+type RoomStatusInfo = {
+  open: boolean;
+  reason?: "manually_closed" | "before_opening" | "after_closing";
+  enabled?: boolean;
+  opensAt?: number;
+  closesAt?: number;
+};
+
 type Status = {
   admin: boolean;
   configured: boolean;
   connected: boolean;
   profile?: { id: string; display_name: string; product: string | null } | null;
-  room: { id: string; name: string; hasPassword: boolean };
+  room: { id: string; name: string; hasPassword: boolean; status: RoomStatusInfo };
   error?: string;
 };
 
@@ -232,6 +240,12 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
         )}
       </section>
 
+      <ScheduleSection
+        roomId={roomId}
+        initial={status.room.status}
+        onSaved={refresh}
+      />
+
       <BlocklistSection roomId={roomId} />
 
       <ChangePasswordSection roomId={roomId} />
@@ -247,6 +261,136 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
       {message ? <div className="toast success">{message}</div> : null}
       {error ? <div className="toast error">{error}</div> : null}
     </div>
+  );
+}
+
+function toLocalInput(ms?: number): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fromLocalInput(s: string): number | undefined {
+  if (!s) return undefined;
+  const ms = new Date(s).getTime();
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
+function ScheduleSection({
+  roomId,
+  initial,
+  onSaved
+}: {
+  roomId: string;
+  initial: RoomStatusInfo;
+  onSaved: () => Promise<void> | void;
+}) {
+  const [enabled, setEnabled] = useState(initial.enabled !== false);
+  const [opensAt, setOpensAt] = useState<string>(toLocalInput(initial.opensAt));
+  const [closesAt, setClosesAt] = useState<string>(toLocalInput(initial.closesAt));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save(payload: { enabled?: boolean; opensAt?: number; closesAt?: number }) {
+    setBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const r = await fetch(`/api/rooms/${roomId}/schedule`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setErr(j.error ?? "Failed");
+        return;
+      }
+      setMsg("บันทึกแล้ว ✓");
+      setTimeout(() => setMsg(null), 2500);
+      await onSaved();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    save({
+      enabled,
+      opensAt: fromLocalInput(opensAt),
+      closesAt: fromLocalInput(closesAt)
+    });
+  }
+
+  const statusBadge = initial.open
+    ? <span className="pill ok">🟢 ระบบเปิดอยู่</span>
+    : <span className="pill warn">🔴 ระบบปิด — {
+        initial.reason === "before_opening" ? "ยังไม่ถึงเวลาเปิด"
+        : initial.reason === "after_closing" ? "หมดเวลาทำการ"
+        : "ปิดด้วยตนเอง"
+      }</span>;
+
+  return (
+    <section className="admin-card">
+      <h2>⏰ เวลาเปิด-ปิดระบบขอเพลง</h2>
+      <p>กำหนดเวลาเปิด/ปิดระบบขอเพลง — หลังเวลาที่กำหนด หน้าแขกจะแสดง "หมดเวลาทำการ" และเพิ่มเข้าคิวไม่ได้</p>
+      <p style={{ marginTop: 4 }}>{statusBadge}</p>
+
+      <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 8 }}>
+        <label className="modal-label" style={{ flexDirection: "row", alignItems: "center", gap: 10, color: "var(--text)", fontSize: 14 }}>
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => setEnabled(e.target.checked)}
+            style={{ width: 18, height: 18, accentColor: "var(--accent)" }}
+          />
+          เปิดระบบ (Master switch — ถ้าปิด ทุกคนจะเห็น "หมดเวลาทำการ")
+        </label>
+
+        <label className="modal-label">
+          เวลาเปิดอัตโนมัติ (ถ้าไม่ใส่ = เปิดทันทีตามสวิตช์ด้านบน)
+          <input
+            type="datetime-local"
+            className="input"
+            value={opensAt}
+            onChange={(e) => setOpensAt(e.target.value)}
+          />
+        </label>
+
+        <label className="modal-label">
+          เวลาปิดอัตโนมัติ (ถ้าไม่ใส่ = ไม่ปิดอัตโนมัติ)
+          <input
+            type="datetime-local"
+            className="input"
+            value={closesAt}
+            onChange={(e) => setClosesAt(e.target.value)}
+          />
+        </label>
+
+        <div className="admin-row">
+          <button className="btn primary" disabled={busy}>
+            {busy ? "บันทึก…" : "บันทึก schedule"}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => {
+              setOpensAt("");
+              setClosesAt("");
+              save({ enabled, opensAt: undefined, closesAt: undefined });
+            }}
+          >
+            ล้างเวลา (ตามสวิตช์อย่างเดียว)
+          </button>
+        </div>
+      </form>
+      {err ? <p style={{ color: "var(--danger)", marginTop: 8 }}>{err}</p> : null}
+      {msg ? <p className="pill ok" style={{ display: "inline-flex", marginTop: 8 }}>{msg}</p> : null}
+    </section>
   );
 }
 

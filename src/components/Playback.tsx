@@ -17,6 +17,7 @@ export type PlaybackState = {
   progress_ms: number;
   current: PlaybackTrack | null;
   queue: PlaybackTrack[];
+  closed?: boolean;
 };
 
 type PlaybackResponse = PlaybackState | { error: string };
@@ -41,7 +42,13 @@ export function usePlayback(queueUrl: string, redirectOn401: string, intervalMs 
           return;
         }
         const json = (await res.json()) as PlaybackResponse;
-        if (!cancelled && !("error" in json)) setState(json);
+        if (!cancelled && !("error" in json)) {
+          if (json.closed) {
+            window.location.href = redirectOn401;
+            return;
+          }
+          setState(json);
+        }
       } catch {
         // ignore aborts and transient errors
       }
