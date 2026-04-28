@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { setRoomAdminCookie, clearRoomAdminCookie } from "@/lib/session";
-import { verifyRoomPassword, getRoom } from "@/lib/rooms";
+import { setRoomAdminCookie, clearRoomAdminCookie, isRoomAdmin } from "@/lib/session";
+import { verifyRoomPassword, getRoom, updateRoomPassword } from "@/lib/rooms";
 
 export async function POST(req: NextRequest, { params }: { params: { roomId: string } }) {
   const room = await getRoom(params.roomId);
@@ -19,6 +19,24 @@ export async function POST(req: NextRequest, { params }: { params: { roomId: str
 export async function DELETE(_req: Request, { params }: { params: { roomId: string } }) {
   clearRoomAdminCookie(params.roomId);
   return NextResponse.json({ ok: true });
+}
+
+export async function PATCH(req: NextRequest, { params }: { params: { roomId: string } }) {
+  if (!isRoomAdmin(params.roomId)) {
+    return NextResponse.json({ error: "Not logged into this room" }, { status: 401 });
+  }
+  const body = (await req.json().catch(() => null)) as { newPassword?: unknown } | null;
+  const newPassword = typeof body?.newPassword === "string" ? body.newPassword : "";
+  try {
+    await updateRoomPassword(params.roomId, newPassword);
+    setRoomAdminCookie(params.roomId); // refresh cookie issuance time
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed" },
+      { status: 400 }
+    );
+  }
 }
 
 export const dynamic = "force-dynamic";

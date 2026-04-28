@@ -82,6 +82,16 @@ export async function createRoom(name: string, password: string): Promise<Room> 
   return room;
 }
 
+export async function updateRoomPassword(id: string, newPassword: string): Promise<void> {
+  if (!newPassword || newPassword.length < 4) {
+    throw new Error("Password must be at least 4 characters");
+  }
+  const room = await getRoom(id);
+  if (!room) throw new Error("Room not found");
+  const updated: Room = { ...room, passwordHash: hashPassword(newPassword) };
+  await kv.set(ROOM_KEY(id), updated);
+}
+
 export async function verifyRoomPassword(id: string, password: string): Promise<boolean> {
   const room = await getRoom(id);
   if (!room) return false;
