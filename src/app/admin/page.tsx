@@ -10,9 +10,8 @@ type RoomRow = {
 };
 
 export default function AdminDashboard() {
-  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [rooms, setRooms] = useState<RoomRow[]>([]);
-  const [password, setPassword] = useState("");
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,10 +20,6 @@ export default function AdminDashboard() {
   async function loadRooms() {
     try {
       const res = await fetch("/api/rooms", { cache: "no-store" });
-      if (res.status === 401) {
-        setAuthed(false);
-        return;
-      }
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (json.error === "kv_not_configured") {
@@ -34,40 +29,17 @@ export default function AdminDashboard() {
         } else {
           setError(json.error ?? `Failed to load rooms (${res.status})`);
         }
-        setAuthed(true);
-        return;
+      } else {
+        setRooms(json.rooms);
       }
-      setRooms(json.rooms);
-      setAuthed(true);
     } catch {
       setError("Network error");
-      setAuthed(true);
+    } finally {
+      setLoaded(true);
     }
   }
 
   useEffect(() => { loadRooms(); }, []);
-
-  async function login(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/auth/admin-login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password })
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error ?? "Login failed");
-        return;
-      }
-      setPassword("");
-      await loadRooms();
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function createRoom(e: React.FormEvent) {
     e.preventDefault();
@@ -105,36 +77,8 @@ export default function AdminDashboard() {
     }
   }
 
-  if (authed === null) {
+  if (!loaded) {
     return <div className="container"><div className="empty">Loading…</div></div>;
-  }
-
-  if (!authed) {
-    return (
-      <div className="container">
-        <header className="topbar">
-          <div className="brand"><span className="brand-dot" /><span>Admin Dashboard</span></div>
-        </header>
-        <section className="admin-card">
-          <h2>Host login</h2>
-          <p>กรอก <code>ADMIN_PASSWORD</code> เพื่อเข้าจัดการห้อง</p>
-          <form className="admin-row" onSubmit={login}>
-            <input
-              type="password"
-              className="input"
-              placeholder="Admin password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoFocus
-            />
-            <button className="btn primary" disabled={busy || !password}>
-              {busy ? "…" : "Login"}
-            </button>
-          </form>
-          {error ? <p style={{ color: "var(--danger)", marginTop: 8 }}>{error}</p> : null}
-        </section>
-      </div>
-    );
   }
 
   return (

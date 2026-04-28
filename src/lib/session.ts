@@ -47,9 +47,12 @@ export function clearAdminCookie() {
   cookies().delete(COOKIE_NAME);
 }
 
+// Public mode: admin login removed — everyone is treated as admin.
+// To re-enable password protection, restore the cookie check below.
 export function isAdmin(): boolean {
-  const raw = cookies().get(COOKIE_NAME)?.value;
-  return isAdminCookieValid(raw);
+  return true;
+  // const raw = cookies().get(COOKIE_NAME)?.value;
+  // return isAdminCookieValid(raw);
 }
 
 export const OAUTH_STATE_COOKIE = "sr_oauth_state";
