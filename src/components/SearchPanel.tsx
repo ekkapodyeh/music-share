@@ -18,6 +18,7 @@ export type SearchTrack = {
 
 type Props = {
   searchUrl: (q: string) => string;
+  recentUrl?: string;
   onAdd: (t: SearchTrack) => Promise<void> | void;
   pendingId: string | null;
   redirectOn401: string;
@@ -30,10 +31,12 @@ function fmtTime(ms: number): string {
   return `${m}:${ss}`;
 }
 
-export function SearchPanel({ searchUrl, onAdd, pendingId, redirectOn401 }: Props) {
+export function SearchPanel({ searchUrl, recentUrl, onAdd, pendingId, redirectOn401 }: Props) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [items, setItems] = useState<SearchTrack[]>([]);
+  const [recent, setRecent] = useState<SearchTrack[]>([]);
+  const [recentLoading, setRecentLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -61,6 +64,23 @@ export function SearchPanel({ searchUrl, onAdd, pendingId, redirectOn401 }: Prop
   }
 
   useEffect(() => () => stopPreview(), []);
+
+  useEffect(() => {
+    if (!recentUrl) return;
+    let cancelled = false;
+    setRecentLoading(true);
+    fetch(recentUrl, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (cancelled || !j?.items) return;
+        setRecent(j.items as SearchTrack[]);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setRecentLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [recentUrl]);
 
   useEffect(() => {
     const id = setTimeout(() => setDebounced(query.trim()), 300);
@@ -133,7 +153,49 @@ export function SearchPanel({ searchUrl, onAdd, pendingId, redirectOn401 }: Prop
       {error ? <div className="empty error-state">{error}</div> : null}
 
       {!debounced ? (
-        <div className="empty hint-state">เริ่มพิมพ์ชื่อเพลงหรือศิลปินเพื่อค้นหาทันที</div>
+        recent.length > 0 ? (
+          <div className="songs-section" style={{ marginTop: 16 }}>
+            <h3 className="section-label">🕒 ฟังล่าสุด</h3>
+            <div className="songs-list">
+              {recent.map((t, idx) => (
+                <div className={`song-row ${previewId === t.id ? "song-playing" : ""}`} key={`recent-${t.id}`}>
+                  <div className="song-index">
+                    <span className="song-num">{idx + 1}</span>
+                    {t.preview_url ? (
+                      <button className="song-play" onClick={() => togglePreview(t)}
+                        aria-label={previewId === t.id ? "Pause" : "Preview"}>
+                        {previewId === t.id ? "⏸" : "▶"}
+                      </button>
+                    ) : null}
+                  </div>
+                  {t.image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className="song-art" src={t.image} alt="" />
+                  ) : (
+                    <div className="song-art placeholder" />
+                  )}
+                  <div className="song-meta">
+                    <div className="song-title">
+                      {t.name}
+                      {t.explicit ? <span className="exp">E</span> : null}
+                    </div>
+                    <div className="song-sub">{t.artists}</div>
+                  </div>
+                  <div className="song-album">{t.album}</div>
+                  <div className="song-duration">{fmtTime(t.duration_ms)}</div>
+                  <button className="btn add-btn" disabled={pendingId === t.id} onClick={() => onAdd(t)}
+                    aria-label="Add to queue">
+                    {pendingId === t.id ? "…" : "+ Add"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : recentLoading ? (
+          <SearchSkeleton />
+        ) : (
+          <div className="empty hint-state">เริ่มพิมพ์ชื่อเพลงหรือศิลปินเพื่อค้นหาทันที</div>
+        )
       ) : loading && items.length === 0 ? (
         <SearchSkeleton />
       ) : items.length === 0 && !loading ? (

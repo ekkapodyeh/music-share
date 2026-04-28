@@ -9,6 +9,7 @@ type Toast = { kind: "success" | "error" | "info"; text: string } | null;
 
 export function RequestUI({ roomId, roomName }: { roomId: string; roomName: string }) {
   const queueUrl = `/api/rooms/${roomId}/queue`;
+  const recentUrl = `/api/rooms/${roomId}/recently-played`;
   const gateUrl = `/r/${roomId}`;
   const playback = usePlayback(queueUrl, gateUrl, 6000);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -64,7 +65,13 @@ export function RequestUI({ roomId, roomName }: { roomId: string; roomName: stri
 
       <div className="request-grid">
         <div className="col-left">
-          <SearchPanel searchUrl={searchUrl} onAdd={addToQueue} pendingId={pendingId} redirectOn401={gateUrl} />
+          <SearchPanel
+            searchUrl={searchUrl}
+            recentUrl={recentUrl}
+            onAdd={addToQueue}
+            pendingId={pendingId}
+            redirectOn401={gateUrl}
+          />
         </div>
         <aside className="col-right">
           <NowPlayingCard state={playback} />
