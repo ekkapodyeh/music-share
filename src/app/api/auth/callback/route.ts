@@ -20,9 +20,10 @@ export async function GET(req: NextRequest) {
   const roomId = state.split(".")[1];
   if (!roomId) return NextResponse.redirect(new URL("/admin?error=invalid_state", req.url));
 
-  if (!isRoomAdmin(roomId)) {
-    return NextResponse.redirect(new URL(`/admin/${roomId}?error=room_login_required`, req.url));
-  }
+  // Auth happens at /api/rooms/[id]/auth/login (admin-gated). The matching
+  // state cookie set there proves authenticity here — no need to also
+  // require the room admin cookie at callback time, which may have been
+  // cleared while the user was at Spotify's authorize page.
 
   const room = await getRoom(roomId);
   if (!room) return NextResponse.redirect(new URL("/admin?error=room_not_found", req.url));
