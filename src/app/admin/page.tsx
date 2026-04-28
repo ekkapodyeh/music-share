@@ -19,18 +19,30 @@ export default function AdminDashboard() {
   const [message, setMessage] = useState<string | null>(null);
 
   async function loadRooms() {
-    const res = await fetch("/api/rooms", { cache: "no-store" });
-    if (res.status === 401) {
-      setAuthed(false);
-      return;
+    try {
+      const res = await fetch("/api/rooms", { cache: "no-store" });
+      if (res.status === 401) {
+        setAuthed(false);
+        return;
+      }
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (json.error === "kv_not_configured") {
+          setError(
+            "ยังไม่ได้สร้าง Vercel KV / Upstash Redis — Vercel project → Storage → Create Database → Marketplace → Upstash Redis → Connect to Project"
+          );
+        } else {
+          setError(json.error ?? `Failed to load rooms (${res.status})`);
+        }
+        setAuthed(true);
+        return;
+      }
+      setRooms(json.rooms);
+      setAuthed(true);
+    } catch {
+      setError("Network error");
+      setAuthed(true);
     }
-    if (!res.ok) {
-      setError("Failed to load rooms");
-      return;
-    }
-    const json = await res.json();
-    setRooms(json.rooms);
-    setAuthed(true);
   }
 
   useEffect(() => { loadRooms(); }, []);
