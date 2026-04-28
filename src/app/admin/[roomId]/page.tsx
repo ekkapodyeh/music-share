@@ -198,8 +198,8 @@ function BlocklistSection({ roomId }: { roomId: string }) {
     <section className="admin-card">
       <h2>🛡️ ศิลปินคุ้มครอง <span className="queue-count">{artists.length}</span></h2>
       <p>
-        เมื่อเพลงของศิลปินในรายการนี้กำลังเล่น <strong>ปุ่ม Skip จะถูก disable</strong> —
-        ทั้ง UI และ server side ป้องกันการกดข้าม (เทียบชื่อแบบไม่สนตัวพิมพ์ใหญ่/เล็ก)
+        เมื่อเพลงของศิลปินในรายการนี้กำลังเล่น <strong>ปุ่ม Next / Previous / Pause / Play จะถูกซ่อนทั้งหมด</strong> —
+        ทั้ง UI และ server side ป้องกัน (เทียบชื่อแบบไม่สนตัวพิมพ์ใหญ่/เล็ก)
       </p>
       <form className="admin-row" onSubmit={add}>
         <input

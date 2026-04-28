@@ -25,21 +25,20 @@ export async function POST(req: NextRequest, { params }: { params: { roomId: str
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   }
 
-  // Protected-artists guard — block "next" action when current track's
-  // artist is in the room's protected list.
-  if (action === "next") {
-    const protectedArtists = await getBlockedArtists(params.roomId);
-    if (protectedArtists.length > 0) {
-      const cp = await spotifyApi<CurrentlyPlaying>(params.roomId, "/me/player/currently-playing");
-      if (cp.ok && cp.status !== 204 && cp.data?.item) {
-        const artists = cp.data.item.artists.map((a) => a.name.toLowerCase());
-        const hit = protectedArtists.find((p) => artists.includes(p));
-        if (hit) {
-          return NextResponse.json(
-            { error: `เพลงของ "${hit}" ถูกคุ้มครอง — กดข้ามไม่ได้`, protected: true },
-            { status: 403 }
-          );
-        }
+  // Protected-artists guard — when the currently playing track is by a
+  // protected artist, every playback control (next/previous/pause/play)
+  // is rejected.
+  const protectedArtists = await getBlockedArtists(params.roomId);
+  if (protectedArtists.length > 0) {
+    const cp = await spotifyApi<CurrentlyPlaying>(params.roomId, "/me/player/currently-playing");
+    if (cp.ok && cp.status !== 204 && cp.data?.item) {
+      const artists = cp.data.item.artists.map((a) => a.name.toLowerCase());
+      const hit = protectedArtists.find((p) => artists.includes(p));
+      if (hit) {
+        return NextResponse.json(
+          { error: `เพลงของ "${hit}" ถูกคุ้มครอง — ปิดการควบคุมทั้งหมด`, protected: true },
+          { status: 403 }
+        );
       }
     }
   }

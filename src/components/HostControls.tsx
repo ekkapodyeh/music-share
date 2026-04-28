@@ -33,7 +33,6 @@ export function HostControls({ roomId, isPlaying, currentArtists, onAction }: Pr
 
   const currentLower = (currentArtists ?? "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
   const protectedHit = protectedList.find((p) => currentLower.includes(p));
-  const skipDisabled = !!protectedHit;
 
   async function send(action: "next" | "previous" | "pause" | "play") {
     setBusy(action);
@@ -58,6 +57,17 @@ export function HostControls({ roomId, isPlaying, currentArtists, onAction }: Pr
     }
   }
 
+  if (protectedHit) {
+    return (
+      <div className="host-controls protected">
+        <span className="protected-icon" aria-hidden>🛡️</span>
+        <span className="protected-msg">
+          เพลงของ <strong>{protectedHit}</strong> ถูกคุ้มครอง — ปิดการควบคุมทั้งหมด
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div className="host-controls">
       <button
@@ -80,17 +90,14 @@ export function HostControls({ roomId, isPlaying, currentArtists, onAction }: Pr
       </button>
       <button
         className="host-btn"
-        title={skipDisabled ? `เพลงของ ${protectedHit} ถูกคุ้มครอง` : "Next track"}
+        title="Next track"
         aria-label="Next"
-        disabled={busy !== null || skipDisabled}
+        disabled={busy !== null}
         onClick={() => send("next")}
       >
-        {skipDisabled ? "🔒" : busy === "next" ? "…" : "⏭"}
+        {busy === "next" ? "…" : "⏭"}
       </button>
       {error ? <span className="host-error">{error}</span> : null}
-      {skipDisabled && !error ? (
-        <span className="host-protected">🛡️ คุ้มครอง: {protectedHit}</span>
-      ) : null}
     </div>
   );
 }
