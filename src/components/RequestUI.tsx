@@ -48,7 +48,7 @@ export function RequestUI() {
   }
 
   return (
-    <div className="container">
+    <div className="container container-wide">
       <header className="topbar">
         <div className="brand">
           <span className="brand-dot" />
@@ -57,10 +57,15 @@ export function RequestUI() {
         <a href="/admin" className="pill">Host</a>
       </header>
 
-      <NowPlayingCard state={playback} />
-      <QueueList state={playback} />
-
-      <SearchPanel onAdd={addToQueue} pendingId={pendingId} />
+      <div className="request-grid">
+        <div className="col-left">
+          <SearchPanel onAdd={addToQueue} pendingId={pendingId} />
+        </div>
+        <aside className="col-right">
+          <NowPlayingCard state={playback} />
+          <QueueList state={playback} />
+        </aside>
+      </div>
 
       {toast ? <div className={`toast ${toast.kind}`}>{toast.text}</div> : null}
 
