@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { exchangeCodeForTokens } from "@/lib/spotify";
-import { writeTokens } from "@/lib/tokenStore";
+import { setRoomTokens, getRoom } from "@/lib/rooms";
 import { isAdmin, OAUTH_STATE_COOKIE } from "@/lib/session";
 
 export async function GET(req: NextRequest) {
@@ -21,15 +21,21 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(new URL("/admin?error=state_mismatch", req.url));
   }
 
+  const roomId = state.split(".")[1];
+  if (!roomId) return NextResponse.redirect(new URL("/admin?error=invalid_state", req.url));
+
+  const room = await getRoom(roomId);
+  if (!room) return NextResponse.redirect(new URL("/admin?error=room_not_found", req.url));
+
   try {
     const tokens = await exchangeCodeForTokens(code);
-    await writeTokens(tokens);
+    await setRoomTokens(roomId, tokens);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "exchange_failed";
-    return NextResponse.redirect(new URL(`/admin?error=${encodeURIComponent(msg)}`, req.url));
+    return NextResponse.redirect(new URL(`/admin/${roomId}?error=${encodeURIComponent(msg)}`, req.url));
   }
 
-  const res = NextResponse.redirect(new URL("/admin?connected=1", req.url));
+  const res = NextResponse.redirect(new URL(`/admin/${roomId}?connected=1`, req.url));
   res.cookies.delete(OAUTH_STATE_COOKIE);
   return res;
 }

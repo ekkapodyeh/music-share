@@ -1,7 +1,5 @@
-import { Landing } from "@/components/Landing";
-
-export const dynamic = "force-dynamic";
+import { redirect } from "next/navigation";
 
 export default function HomePage() {
-  return <Landing />;
+  redirect("/admin");
 }

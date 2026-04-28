@@ -33,10 +33,11 @@ function trim(t: SpotifyTrackLite) {
   };
 }
 
-export async function GET() {
+export async function GET(_req: Request, { params }: { params: { roomId: string } }) {
+  const roomId = params.roomId;
   const [queueResult, stateResult] = await Promise.all([
-    spotifyApi<SpotifyQueueResponse>("/me/player/queue"),
-    spotifyApi<SpotifyPlaybackState>("/me/player")
+    spotifyApi<SpotifyQueueResponse>(roomId, "/me/player/queue"),
+    spotifyApi<SpotifyPlaybackState>(roomId, "/me/player")
   ]);
 
   if (!queueResult.ok) {
@@ -54,35 +55,37 @@ export async function GET() {
   });
 }
 
-export async function POST(req: NextRequest) {
+export async function POST(req: NextRequest, { params }: { params: { roomId: string } }) {
   const body = (await req.json().catch(() => null)) as { uri?: unknown } | null;
   const uri = typeof body?.uri === "string" ? body.uri : "";
   if (!/^spotify:track:[A-Za-z0-9]+$/.test(uri)) {
     return NextResponse.json({ error: "Invalid Spotify track URI" }, { status: 400 });
   }
 
-  const params = new URLSearchParams({ uri });
-  const result = await spotifyApi<unknown>(`/me/player/queue?${params.toString()}`, {
+  const sp = new URLSearchParams({ uri });
+  const result = await spotifyApi<unknown>(params.roomId, `/me/player/queue?${sp.toString()}`, {
     method: "POST"
   });
 
   if (!result.ok) {
-    const friendly = describeQueueError(result.status, result.error);
-    return NextResponse.json({ error: friendly, raw: result.error }, { status: result.status });
+    return NextResponse.json(
+      { error: describeQueueError(result.status, result.error), raw: result.error },
+      { status: result.status }
+    );
   }
   return NextResponse.json({ ok: true });
 }
 
 function describeQueueError(status: number, message: string): string {
-  if (status === 401) return "Host is not connected to Spotify. Ask the host to log in.";
+  if (status === 401) return "Room is not connected to Spotify";
   if (status === 403) {
-    if (/premium/i.test(message)) return "Spotify Premium is required to add to queue.";
-    return "Spotify refused the request (403). Make sure the host has Premium.";
+    if (/premium/i.test(message)) return "Spotify Premium is required to add to queue";
+    return "Spotify refused the request (403). Premium required";
   }
   if (status === 404) {
-    return "No active Spotify device. Open Spotify on your phone or web player and start playing something so it becomes the active device.";
+    return "No active Spotify device. Open Spotify and start playing something";
   }
-  if (status === 429) return "Rate limited by Spotify. Try again in a moment.";
+  if (status === 429) return "Rate limited by Spotify";
   return message || `Spotify error (${status})`;
 }
 

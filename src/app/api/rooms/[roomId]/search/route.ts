@@ -17,13 +17,12 @@ type SpotifySearchResponse = {
   };
 };
 
-export async function GET(req: NextRequest) {
+export async function GET(req: NextRequest, { params }: { params: { roomId: string } }) {
   const q = new URL(req.url).searchParams.get("q")?.trim() ?? "";
   if (!q) return NextResponse.json({ items: [] });
 
-  const params = new URLSearchParams({ q, type: "track", limit: "10" });
-  const path = `/search?${params.toString()}`;
-  const result = await spotifyApi<SpotifySearchResponse>(path);
+  const sp = new URLSearchParams({ q, type: "track", limit: "10" });
+  const result = await spotifyApi<SpotifySearchResponse>(params.roomId, `/search?${sp.toString()}`);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }

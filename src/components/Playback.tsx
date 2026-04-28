@@ -21,7 +21,7 @@ export type PlaybackState = {
 
 type PlaybackResponse = PlaybackState | { error: string };
 
-export function usePlayback(intervalMs = 6000): PlaybackState | null {
+export function usePlayback(queueUrl: string, redirectOn401: string, intervalMs = 6000): PlaybackState | null {
   const [state, setState] = useState<PlaybackState | null>(null);
   const aborter = useRef<AbortController | null>(null);
 
@@ -32,10 +32,10 @@ export function usePlayback(intervalMs = 6000): PlaybackState | null {
       const ac = new AbortController();
       aborter.current = ac;
       try {
-        const res = await fetch("/api/queue", { cache: "no-store", signal: ac.signal });
+        const res = await fetch(queueUrl, { cache: "no-store", signal: ac.signal });
         if (!res.ok) {
           if (res.status === 401 && !cancelled) {
-            window.location.href = "/";
+            window.location.href = redirectOn401;
             return;
           }
           return;
@@ -58,7 +58,7 @@ export function usePlayback(intervalMs = 6000): PlaybackState | null {
       aborter.current?.abort();
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [intervalMs]);
+  }, [queueUrl, redirectOn401, intervalMs]);
 
   return state;
 }
@@ -114,9 +114,7 @@ export function NowPlayingCard({ state }: { state: PlaybackState | null }) {
 }
 
 export function QueueList({ state }: { state: PlaybackState | null }) {
-  if (!state) {
-    return null;
-  }
+  if (!state) return null;
   if (state.queue.length === 0) {
     return (
       <section className="queue">

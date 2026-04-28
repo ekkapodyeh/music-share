@@ -1,4 +1,5 @@
-import { readTokens, writeTokens, type StoredTokens } from "./tokenStore";
+import type { StoredTokens } from "./tokenStore";
+import { getRoomTokens, setRoomTokens } from "./rooms";
 
 const SPOTIFY_AUTH = "https://accounts.spotify.com";
 const SPOTIFY_API = "https://api.spotify.com/v1";
@@ -23,7 +24,7 @@ export function env() {
   const redirectUri = process.env.SPOTIFY_REDIRECT_URI;
   if (!clientId || !clientSecret || !redirectUri) {
     throw new Error(
-      "Missing Spotify env: set SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REDIRECT_URI in .env.local"
+      "Missing Spotify env: set SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REDIRECT_URI"
     );
   }
   return { clientId, clientSecret, redirectUri };
@@ -62,9 +63,7 @@ export async function exchangeCodeForTokens(code: string): Promise<StoredTokens>
     },
     body
   });
-  if (!res.ok) {
-    throw new Error(`Token exchange failed: ${res.status} ${await res.text()}`);
-  }
+  if (!res.ok) throw new Error(`Token exchange failed: ${res.status} ${await res.text()}`);
   const json = (await res.json()) as {
     access_token: string;
     refresh_token: string;
@@ -94,9 +93,7 @@ async function refreshAccessToken(refreshToken: string): Promise<StoredTokens> {
     },
     body
   });
-  if (!res.ok) {
-    throw new Error(`Token refresh failed: ${res.status} ${await res.text()}`);
-  }
+  if (!res.ok) throw new Error(`Token refresh failed: ${res.status} ${await res.text()}`);
   const json = (await res.json()) as {
     access_token: string;
     refresh_token?: string;
@@ -113,12 +110,12 @@ async function refreshAccessToken(refreshToken: string): Promise<StoredTokens> {
   };
 }
 
-async function getValidAccessToken(): Promise<string | null> {
-  const tokens = await readTokens();
+async function getValidAccessTokenForRoom(roomId: string): Promise<string | null> {
+  const tokens = await getRoomTokens(roomId);
   if (!tokens) return null;
-  if (tokens.expires_at - Date.now() > 60_000) return tokens.access_token;
+  if (tokens.expires_at - Date.now() > 60_000 && tokens.access_token) return tokens.access_token;
   const refreshed = await refreshAccessToken(tokens.refresh_token);
-  await writeTokens(refreshed);
+  await setRoomTokens(roomId, refreshed);
   return refreshed.access_token;
 }
 
@@ -127,24 +124,20 @@ export type SpotifyResult<T> =
   | { ok: false; status: number; error: string };
 
 export async function spotifyApi<T>(
+  roomId: string,
   pathAndQuery: string,
   init?: RequestInit
 ): Promise<SpotifyResult<T>> {
-  const token = await getValidAccessToken();
-  if (!token) return { ok: false, status: 401, error: "Host is not connected to Spotify" };
+  const token = await getValidAccessTokenForRoom(roomId);
+  if (!token) return { ok: false, status: 401, error: "Room is not connected to Spotify" };
 
   const url = pathAndQuery.startsWith("http") ? pathAndQuery : `${SPOTIFY_API}${pathAndQuery}`;
   const res = await fetch(url, {
     ...init,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(init?.headers ?? {})
-    }
+    headers: { Authorization: `Bearer ${token}`, ...(init?.headers ?? {}) }
   });
 
-  if (res.status === 204) {
-    return { ok: true, status: 204, data: undefined as unknown as T };
-  }
+  if (res.status === 204) return { ok: true, status: 204, data: undefined as unknown as T };
 
   const text = await res.text();
   const data = text ? safeJson(text) : undefined;
@@ -159,11 +152,7 @@ export async function spotifyApi<T>(
 }
 
 function safeJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
+  try { return JSON.parse(text); } catch { return undefined; }
 }
 
 function readSpotifyErrorMessage(obj: unknown): string | null {

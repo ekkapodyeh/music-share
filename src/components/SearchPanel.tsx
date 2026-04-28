@@ -17,8 +17,10 @@ export type SearchTrack = {
 };
 
 type Props = {
+  searchUrl: (q: string) => string;
   onAdd: (t: SearchTrack) => Promise<void> | void;
   pendingId: string | null;
+  redirectOn401: string;
 };
 
 function fmtTime(ms: number): string {
@@ -28,7 +30,7 @@ function fmtTime(ms: number): string {
   return `${m}:${ss}`;
 }
 
-export function SearchPanel({ onAdd, pendingId }: Props) {
+export function SearchPanel({ searchUrl, onAdd, pendingId, redirectOn401 }: Props) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [items, setItems] = useState<SearchTrack[]>([]);
@@ -47,10 +49,7 @@ export function SearchPanel({ onAdd, pendingId }: Props) {
 
   function togglePreview(t: SearchTrack) {
     if (!t.preview_url) return;
-    if (previewId === t.id) {
-      stopPreview();
-      return;
-    }
+    if (previewId === t.id) { stopPreview(); return; }
     audioRef.current?.pause();
     const audio = new Audio(t.preview_url);
     audio.volume = 0.7;
@@ -80,14 +79,9 @@ export function SearchPanel({ onAdd, pendingId }: Props) {
     setLoading(true);
     (async () => {
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(debounced)}`, {
-          signal: ac.signal
-        });
+        const res = await fetch(searchUrl(debounced), { signal: ac.signal });
         if (!res.ok) {
-          if (res.status === 401) {
-            window.location.href = "/";
-            return;
-          }
+          if (res.status === 401) { window.location.href = redirectOn401; return; }
           const j = await res.json().catch(() => ({}));
           if (!cancelled) setError(j.error ?? `Search failed (${res.status})`);
           if (!cancelled) setItems([]);
@@ -105,11 +99,8 @@ export function SearchPanel({ onAdd, pendingId }: Props) {
         if (!cancelled) setLoading(false);
       }
     })();
-    return () => {
-      cancelled = true;
-      ac.abort();
-    };
-  }, [debounced]);
+    return () => { cancelled = true; ac.abort(); };
+  }, [debounced, searchUrl, redirectOn401]);
 
   const top = items[0] ?? null;
   const rest = useMemo(() => items.slice(1), [items]);
@@ -134,17 +125,8 @@ export function SearchPanel({ onAdd, pendingId }: Props) {
           aria-label="Search Spotify"
         />
         {query ? (
-          <button
-            type="button"
-            className="search-clear"
-            aria-label="Clear search"
-            onClick={() => {
-              setQuery("");
-              inputRef.current?.focus();
-            }}
-          >
-            ×
-          </button>
+          <button type="button" className="search-clear" aria-label="Clear search"
+            onClick={() => { setQuery(""); inputRef.current?.focus(); }}>×</button>
         ) : null}
       </div>
 
@@ -176,20 +158,12 @@ export function SearchPanel({ onAdd, pendingId }: Props) {
                     <span>{top.artists}</span>
                   </div>
                   <div className="top-actions">
-                    <button
-                      className="btn primary"
-                      disabled={pendingId === top.id}
-                      onClick={() => onAdd(top)}
-                    >
+                    <button className="btn primary" disabled={pendingId === top.id} onClick={() => onAdd(top)}>
                       {pendingId === top.id ? "Adding…" : "Add to queue"}
                     </button>
                     {top.preview_url ? (
-                      <button
-                        className={`icon-btn ${previewId === top.id ? "playing" : ""}`}
-                        onClick={() => togglePreview(top)}
-                        aria-label="Preview 30 seconds"
-                        title="Preview 30 seconds"
-                      >
+                      <button className={`icon-btn ${previewId === top.id ? "playing" : ""}`}
+                        onClick={() => togglePreview(top)} aria-label="Preview 30 seconds">
                         {previewId === top.id ? "⏸" : "▶"}
                       </button>
                     ) : null}
@@ -204,19 +178,12 @@ export function SearchPanel({ onAdd, pendingId }: Props) {
               <h3 className="section-label">Songs</h3>
               <div className="songs-list">
                 {rest.map((t, idx) => (
-                  <div
-                    className={`song-row ${previewId === t.id ? "song-playing" : ""}`}
-                    key={t.id}
-                  >
+                  <div className={`song-row ${previewId === t.id ? "song-playing" : ""}`} key={t.id}>
                     <div className="song-index">
                       <span className="song-num">{idx + 2}</span>
                       {t.preview_url ? (
-                        <button
-                          className="song-play"
-                          onClick={() => togglePreview(t)}
-                          aria-label={previewId === t.id ? "Pause" : "Preview"}
-                          title={previewId === t.id ? "Pause" : "Preview 30s"}
-                        >
+                        <button className="song-play" onClick={() => togglePreview(t)}
+                          aria-label={previewId === t.id ? "Pause" : "Preview"}>
                           {previewId === t.id ? "⏸" : "▶"}
                         </button>
                       ) : null}
@@ -236,13 +203,8 @@ export function SearchPanel({ onAdd, pendingId }: Props) {
                     </div>
                     <div className="song-album">{t.album}</div>
                     <div className="song-duration">{fmtTime(t.duration_ms)}</div>
-                    <button
-                      className="btn add-btn"
-                      disabled={pendingId === t.id}
-                      onClick={() => onAdd(t)}
-                      aria-label="Add to queue"
-                      title="Add to queue"
-                    >
+                    <button className="btn add-btn" disabled={pendingId === t.id} onClick={() => onAdd(t)}
+                      aria-label="Add to queue">
                       {pendingId === t.id ? "…" : "+ Add"}
                     </button>
                   </div>
@@ -261,20 +223,14 @@ function SearchSkeleton() {
     <div className="songs-list skeleton">
       {Array.from({ length: 6 }).map((_, i) => (
         <div className="song-row skeleton-row" key={i}>
-          <div className="song-index">
-            <span className="song-num">{i + 1}</span>
-          </div>
+          <div className="song-index"><span className="song-num">{i + 1}</span></div>
           <div className="song-art placeholder" />
           <div className="song-meta">
             <div className="skeleton-line w-60" />
             <div className="skeleton-line w-40" />
           </div>
-          <div className="song-album">
-            <div className="skeleton-line w-50" />
-          </div>
-          <div className="song-duration">
-            <div className="skeleton-line w-30" />
-          </div>
+          <div className="song-album"><div className="skeleton-line w-50" /></div>
+          <div className="song-duration"><div className="skeleton-line w-30" /></div>
         </div>
       ))}
     </div>

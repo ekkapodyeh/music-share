@@ -263,6 +263,13 @@ footer.app-footer { text-align: center; color: var(--muted); font-size: 12px; pa
   .top-title { font-size: 18px; }
 }
 
+.rooms-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.room-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; }
+.room-meta { flex: 1; min-width: 200px; }
+.room-name { font-weight: 600; font-size: 15px; }
+.room-id { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.room-id code { background: rgba(255,255,255,0.06); padding: 1px 6px; border-radius: 3px; }
+
 .skeleton-line { height: 10px; border-radius: 4px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite; margin: 4px 0; }
 .skeleton-line.w-60 { width: 60%; }
 .skeleton-line.w-50 { width: 50%; }
