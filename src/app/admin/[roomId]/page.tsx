@@ -291,14 +291,14 @@ function ScheduleSection({
   initial: RoomStatusInfo;
   onSaved: () => Promise<void> | void;
 }) {
-  const [enabled, setEnabled] = useState(initial.enabled !== false);
   const [opensAt, setOpensAt] = useState<string>(initial.opensAt ?? "");
   const [closesAt, setClosesAt] = useState<string>(initial.closesAt ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  async function save(payload: { enabled?: boolean; opensAt?: string; closesAt?: string }) {
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
     setBusy(true);
     setErr(null);
     setMsg(null);
@@ -306,7 +306,11 @@ function ScheduleSection({
       const r = await fetch(`/api/rooms/${roomId}/schedule`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          enabled: true,
+          opensAt: opensAt || undefined,
+          closesAt: closesAt || undefined
+        })
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -321,41 +325,10 @@ function ScheduleSection({
     }
   }
 
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    save({
-      enabled,
-      opensAt: opensAt || undefined,
-      closesAt: closesAt || undefined
-    });
-  }
-
-  const statusBadge = initial.open
-    ? <span className="pill ok">🟢 ระบบเปิดอยู่</span>
-    : <span className="pill warn">🔴 ระบบปิด — {
-        initial.reason === "out_of_hours" ? "นอกเวลาทำการ" : "ปิดด้วยตนเอง"
-      }</span>;
-
   return (
     <section className="admin-card">
-      <h2>⏰ เวลาเปิด-ปิดระบบขอเพลง (รายวัน)</h2>
-      <p>
-        กำหนดช่วงเวลาที่เปิดให้ขอเพลงในแต่ละวัน — นอกช่วงนี้หน้าแขกจะแสดง "หมดเวลาทำการ"
-        และเพิ่มเข้าคิวไม่ได้ (ทำงานทุกวันซ้ำๆ; เวลาตามโซน Asia/Bangkok)
-      </p>
-      <p style={{ marginTop: 4 }}>{statusBadge}</p>
-
+      <h2>⏰ เวลาเปิด-ปิดระบบขอเพลง</h2>
       <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 8 }}>
-        <label className="modal-label" style={{ flexDirection: "row", alignItems: "center", gap: 10, color: "var(--text)", fontSize: 14 }}>
-          <input
-            type="checkbox"
-            checked={enabled}
-            onChange={(e) => setEnabled(e.target.checked)}
-            style={{ width: 18, height: 18, accentColor: "var(--accent)" }}
-          />
-          เปิดระบบ (Master switch — ถ้าปิด ทุกคนจะเห็น "หมดเวลาทำการ")
-        </label>
-
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
           <label className="modal-label">
             เวลาเริ่มเปิด
@@ -378,26 +351,9 @@ function ScheduleSection({
             />
           </label>
         </div>
-
-        <p style={{ color: "var(--muted)", fontSize: 12, margin: 0 }}>
-          ถ้าเวลาปิดน้อยกว่าเวลาเปิด (เช่น เปิด 22:00 ปิด 02:00) ระบบจะข้ามเที่ยงคืนให้
-        </p>
-
         <div className="admin-row">
           <button className="btn primary" disabled={busy}>
             {busy ? "บันทึก…" : "บันทึก"}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => {
-              setOpensAt("");
-              setClosesAt("");
-              save({ enabled, opensAt: undefined, closesAt: undefined });
-            }}
-          >
-            ล้างเวลา (ตามสวิตช์อย่างเดียว)
           </button>
         </div>
       </form>
