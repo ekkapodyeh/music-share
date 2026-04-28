@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 
 const COOKIE_NAME = "sr_admin";
+const ROOM_COOKIE = (id: string) => `sr_room_${id}`;
 const ONE_DAY = 60 * 60 * 24;
 
 function secret(): string {
@@ -47,12 +48,39 @@ export function clearAdminCookie() {
   cookies().delete(COOKIE_NAME);
 }
 
-// Public mode: admin login removed — everyone is treated as admin.
-// To re-enable password protection, restore the cookie check below.
+// Public mode: legacy global admin gate is bypassed — per-room cookies are
+// the real auth now.
 export function isAdmin(): boolean {
   return true;
-  // const raw = cookies().get(COOKIE_NAME)?.value;
-  // return isAdminCookieValid(raw);
+}
+
+export function setRoomAdminCookie(roomId: string) {
+  const issued = Date.now().toString();
+  const sig = createHmac("sha256", secret()).update(`${roomId}.${issued}`).digest("hex");
+  cookies().set(ROOM_COOKIE(roomId), `${issued}.${sig}`, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 7 * ONE_DAY
+  });
+}
+
+export function clearRoomAdminCookie(roomId: string) {
+  cookies().delete(ROOM_COOKIE(roomId));
+}
+
+export function isRoomAdmin(roomId: string): boolean {
+  const raw = cookies().get(ROOM_COOKIE(roomId))?.value;
+  if (!raw) return false;
+  const [issued, sig] = raw.split(".");
+  if (!issued || !sig) return false;
+  const expected = createHmac("sha256", secret()).update(`${roomId}.${issued}`).digest("hex");
+  if (sig.length !== expected.length) return false;
+  if (!timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(expected, "hex"))) return false;
+  const issuedMs = Number(issued);
+  if (!Number.isFinite(issuedMs)) return false;
+  return Date.now() - issuedMs < 7 * ONE_DAY * 1000;
 }
 
 export const OAUTH_STATE_COOKIE = "sr_oauth_state";

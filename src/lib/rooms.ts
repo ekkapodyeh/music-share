@@ -1,6 +1,11 @@
 import { kv } from "@vercel/kv";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { StoredTokens } from "./tokenStore";
+
+function hashPassword(password: string): string {
+  const salt = process.env.SESSION_SECRET ?? "dev_secret_replace_me";
+  return createHmac("sha256", salt).update(password).digest("hex");
+}
 
 export function isKvConfigured(): boolean {
   return Boolean(
@@ -13,7 +18,19 @@ export type Room = {
   id: string;
   name: string;
   createdAt: number;
+  passwordHash?: string;
 };
+
+export type RoomPublic = Omit<Room, "passwordHash"> & { hasPassword: boolean };
+
+export function toRoomPublic(r: Room): RoomPublic {
+  return {
+    id: r.id,
+    name: r.name,
+    createdAt: r.createdAt,
+    hasPassword: !!r.passwordHash
+  };
+}
 
 const ROOM_KEY = (id: string) => `room:${id}`;
 const ROOM_TOKENS_KEY = (id: string) => `room:${id}:tokens`;
@@ -44,20 +61,35 @@ export async function getRoom(id: string): Promise<Room | null> {
   return (await kv.get<Room>(ROOM_KEY(id))) ?? null;
 }
 
-export async function createRoom(name: string): Promise<Room> {
+export async function createRoom(name: string, password: string): Promise<Room> {
   const trimmed = name.trim().slice(0, 60);
   if (!trimmed) throw new Error("Room name is required");
+  if (!password || password.length < 4) throw new Error("Password must be at least 4 characters");
 
   let id = generateRoomId();
-  // ensure uniqueness (extremely unlikely collision but cheap to verify)
   for (let i = 0; i < 5; i++) {
     const exists = await kv.get(ROOM_KEY(id));
     if (!exists) break;
     id = generateRoomId();
   }
-  const room: Room = { id, name: trimmed, createdAt: Date.now() };
+  const room: Room = {
+    id,
+    name: trimmed,
+    createdAt: Date.now(),
+    passwordHash: hashPassword(password)
+  };
   await Promise.all([kv.set(ROOM_KEY(id), room), kv.sadd(ROOMS_INDEX, id)]);
   return room;
+}
+
+export async function verifyRoomPassword(id: string, password: string): Promise<boolean> {
+  const room = await getRoom(id);
+  if (!room) return false;
+  // Legacy rooms without a password are wide open (won't block existing data).
+  if (!room.passwordHash) return true;
+  const a = Buffer.from(hashPassword(password));
+  const b = Buffer.from(room.passwordHash);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 export async function deleteRoom(id: string): Promise<void> {

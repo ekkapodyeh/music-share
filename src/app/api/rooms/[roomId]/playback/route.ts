@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isAdmin } from "@/lib/session";
+import { isRoomAdmin } from "@/lib/session";
 import { spotifyApi } from "@/lib/spotify";
 import { getBlockedArtists } from "@/lib/rooms";
 
@@ -17,7 +17,7 @@ type CurrentlyPlaying = {
 };
 
 export async function POST(req: NextRequest, { params }: { params: { roomId: string } }) {
-  if (!isAdmin()) return NextResponse.json({ error: "Not admin" }, { status: 401 });
+  if (!isRoomAdmin(params.roomId)) return NextResponse.json({ error: "Wrong room password" }, { status: 401 });
 
   const body = (await req.json().catch(() => null)) as { action?: unknown } | null;
   const action = body?.action as Action | undefined;

@@ -1,13 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { exchangeCodeForTokens } from "@/lib/spotify";
 import { setRoomTokens, getRoom } from "@/lib/rooms";
-import { isAdmin, OAUTH_STATE_COOKIE } from "@/lib/session";
+import { isRoomAdmin, OAUTH_STATE_COOKIE } from "@/lib/session";
 
 export async function GET(req: NextRequest) {
-  if (!isAdmin()) {
-    return NextResponse.redirect(new URL("/admin?error=not_admin", req.url));
-  }
-
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
@@ -23,6 +19,10 @@ export async function GET(req: NextRequest) {
 
   const roomId = state.split(".")[1];
   if (!roomId) return NextResponse.redirect(new URL("/admin?error=invalid_state", req.url));
+
+  if (!isRoomAdmin(roomId)) {
+    return NextResponse.redirect(new URL(`/admin/${roomId}?error=room_login_required`, req.url));
+  }
 
   const room = await getRoom(roomId);
   if (!room) return NextResponse.redirect(new URL("/admin?error=room_not_found", req.url));

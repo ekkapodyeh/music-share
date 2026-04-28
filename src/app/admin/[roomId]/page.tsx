@@ -7,7 +7,7 @@ type Status = {
   configured: boolean;
   connected: boolean;
   profile?: { id: string; display_name: string; product: string | null } | null;
-  room: { id: string; name: string };
+  room: { id: string; name: string; hasPassword: boolean };
   error?: string;
 };
 
@@ -17,11 +17,18 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
+  const [loginErr, setLoginErr] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
 
   async function refresh() {
     const res = await fetch(`/api/rooms/${roomId}/auth/status`, { cache: "no-store" });
+    if (res.status === 404) {
+      setNotFound(true);
+      return;
+    }
     if (!res.ok) {
-      setError("ไม่พบห้องนี้");
+      setError("ไม่สามารถโหลดข้อมูลห้องได้");
       return;
     }
     setStatus(await res.json());
@@ -36,8 +43,8 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
       setError(
         err === "missing_spotify_credentials"
           ? "ยังไม่ได้ตั้งค่า SPOTIFY_CLIENT_ID/SECRET ใน Vercel env"
-          : err === "not_admin"
-            ? "ต้อง login admin ก่อน — กลับไปที่ /admin"
+          : err === "room_login_required"
+            ? "ต้องใส่รหัสผ่านห้องก่อน"
             : err === "state_mismatch"
               ? "OAuth state ไม่ตรง ลองใหม่อีกครั้ง"
               : `Error: ${err}`
@@ -51,6 +58,36 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
     refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId]);
+
+  async function login(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setLoginErr(null);
+    try {
+      const res = await fetch(`/api/rooms/${roomId}/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLoginErr(json.error ?? "Login failed");
+        return;
+      }
+      setPassword("");
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function logoutRoom() {
+    setBusy(true);
+    try {
+      await fetch(`/api/rooms/${roomId}/login`, { method: "DELETE" });
+      await refresh();
+    } finally { setBusy(false); }
+  }
 
   function connect() {
     window.location.href = `/api/rooms/${roomId}/auth/login`;
@@ -66,8 +103,68 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
     } finally { setBusy(false); }
   }
 
+  async function deleteRoom() {
+    if (!confirm("ลบห้องนี้ถาวร? token Spotify + ข้อมูลทั้งหมดจะหาย")) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/rooms/${roomId}`, { method: "DELETE" });
+      if (res.ok) window.location.href = "/admin";
+      else setError("ลบไม่สำเร็จ");
+    } finally { setBusy(false); }
+  }
+
+  if (notFound) {
+    return (
+      <div className="container">
+        <header className="topbar"><div className="brand"><span className="brand-dot" /><span>Not found</span></div></header>
+        <section className="admin-card">
+          <h2>ไม่พบห้องนี้</h2>
+          <p>ห้อง <code>{roomId}</code> ไม่มีอยู่ในระบบ</p>
+          <a className="btn" href="/admin">← Dashboard</a>
+        </section>
+      </div>
+    );
+  }
+
   if (!status) {
     return <div className="container"><div className="empty">{error ?? "Loading…"}</div></div>;
+  }
+
+  // Password gate — only show admin tools after entering room password
+  if (!status.admin) {
+    return (
+      <div className="container">
+        <header className="topbar">
+          <div className="brand"><span className="brand-dot" /><span>{status.room.name}</span></div>
+          <a href="/admin" className="pill">← Dashboard</a>
+        </header>
+        <section className="admin-card">
+          <h2>🔒 ใส่รหัสผ่านห้องนี้</h2>
+          <p>ห้อง: <strong>{status.room.name}</strong> · ID: <code>{status.room.id}</code></p>
+          {status.room.hasPassword === false ? (
+            <p className="pill warn" style={{ display: "inline-flex" }}>
+              ห้องนี้ไม่มีรหัสผ่าน (legacy) — กดเข้าได้เลย
+            </p>
+          ) : null}
+          <form className="admin-row" onSubmit={login} style={{ marginTop: 12 }}>
+            <input
+              type="password"
+              className="input"
+              placeholder="Room password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoFocus
+              style={{ flex: 1, minWidth: 200 }}
+            />
+            <button className="btn primary" disabled={busy || !password}>
+              {busy ? "…" : "เข้าจัดการ"}
+            </button>
+          </form>
+          {loginErr ? <p style={{ color: "var(--danger)", marginTop: 8 }}>{loginErr}</p> : null}
+        </section>
+        {error ? <div className="toast error">{error}</div> : null}
+      </div>
+    );
   }
 
   return (
@@ -86,6 +183,7 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
         <div className="admin-row" style={{ marginTop: 8 }}>
           <a className="btn" href={`/r/${roomId}`} target="_blank" rel="noreferrer">เปิดหน้าแขก ↗</a>
           <a className="btn" href={`/r/${roomId}/request`} target="_blank" rel="noreferrer">เปิดหน้าขอเพลง ↗</a>
+          <button className="btn" onClick={logoutRoom} disabled={busy}>ออกจากห้อง</button>
         </div>
       </section>
 
@@ -101,7 +199,7 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
             </p>
             {status.profile.product !== "premium" ? (
               <p style={{ color: "var(--danger)" }}>
-                Spotify Premium จำเป็นสำหรับเพิ่มเข้าคิว — ค้นหาใช้ได้แต่ Add to queue จะ 403
+                Spotify Premium จำเป็นสำหรับเพิ่มเข้าคิว
               </p>
             ) : null}
             <div className="admin-row">
@@ -115,7 +213,7 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
           </>
         ) : (
           <>
-            <p>กดปุ่มด้านล่างเพื่อเชื่อม Spotify ให้ห้องนี้ — สามารถใช้บัญชีอื่นจากห้องอื่นได้</p>
+            <p>กดปุ่มด้านล่างเพื่อเชื่อม Spotify ให้ห้องนี้</p>
             {!status.configured ? (
               <p className="pill warn" style={{ display: "inline-flex" }}>
                 ⚠️ ยังไม่ได้ตั้ง SPOTIFY_CLIENT_ID/SECRET
@@ -135,6 +233,14 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
       </section>
 
       <BlocklistSection roomId={roomId} />
+
+      <section className="admin-card">
+        <h2 style={{ color: "var(--danger)" }}>⚠️ Danger zone</h2>
+        <p>ลบห้องนี้พร้อม token, blocklist และข้อมูลทั้งหมด — ไม่สามารถกู้คืนได้</p>
+        <button className="btn danger" onClick={deleteRoom} disabled={busy}>
+          ลบห้องนี้
+        </button>
+      </section>
 
       {message ? <div className="toast success">{message}</div> : null}
       {error ? <div className="toast error">{error}</div> : null}
