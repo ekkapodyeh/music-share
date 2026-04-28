@@ -169,6 +169,8 @@ SPOTIFY_CLIENT_SECRET=วางค่าที่คัดลอกมา
             </section>
           ) : null}
 
+          {status.connected ? <ServerlessTokenExport /> : null}
+
           <section className="admin-card">
             <h2>Spotify connection</h2>
             {status.connected && status.profile ? (
@@ -240,5 +242,74 @@ SPOTIFY_CLIENT_SECRET=วางค่าที่คัดลอกมา
       {message ? <div className="toast success">{message}</div> : null}
       {error ? <div className="toast error">{error}</div> : null}
     </div>
+  );
+}
+
+function ServerlessTokenExport() {
+  const [token, setToken] = useState<string | null>(null);
+  const [fromEnv, setFromEnv] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  async function load() {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await fetch("/api/auth/export-token", { cache: "no-store" });
+      const j = await r.json();
+      if (!r.ok) {
+        setErr(j.error ?? "Failed to load");
+        return;
+      }
+      setToken(j.refresh_token);
+      setFromEnv(j.fromEnv);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    if (!token) return;
+    await navigator.clipboard.writeText(token);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <section className="admin-card">
+      <h2>📦 Deploy to Vercel — copy refresh token</h2>
+      <p>
+        Vercel filesystem เป็น read-only — ระบบเก็บ token ใน memory ของ Lambda ปัจจุบันเท่านั้น
+        ทำให้ <strong>cold start ใหม่จะหาย</strong>{" "}
+        วิธีแก้: copy refresh token ด้านล่างไปใส่เป็น env var{" "}
+        <code>SPOTIFY_REFRESH_TOKEN</code> บน Vercel แล้ว redeploy ครั้งเดียวจบ
+      </p>
+      {!token ? (
+        <button className="btn" onClick={load} disabled={busy}>
+          {busy ? "Loading…" : "Show refresh token"}
+        </button>
+      ) : (
+        <>
+          {fromEnv ? (
+            <p className="pill ok" style={{ display: "inline-flex" }}>
+              ✓ Already loaded from SPOTIFY_REFRESH_TOKEN env — no action needed
+            </p>
+          ) : null}
+          <pre className="snippet" style={{ userSelect: "all", overflowX: "auto" }}>{token}</pre>
+          <div className="admin-row">
+            <button className="btn primary" onClick={copy}>
+              {copied ? "Copied ✓" : "Copy token"}
+            </button>
+            <button className="btn" onClick={() => setToken(null)}>Hide</button>
+          </div>
+          <p className="hint" style={{ marginTop: 12 }}>
+            ขั้นตอน: Vercel project → Settings → Environment Variables → Add{" "}
+            <code>SPOTIFY_REFRESH_TOKEN</code> = วางค่าด้านบน → Save → Deployments → Redeploy
+          </p>
+        </>
+      )}
+      {err ? <p style={{ color: "var(--danger)" }}>{err}</p> : null}
+    </section>
   );
 }
