@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isRoomAdmin } from "@/lib/session";
 import { spotifyApi } from "@/lib/spotify";
 import { getBlockedArtists } from "@/lib/rooms";
 
@@ -16,9 +15,9 @@ type CurrentlyPlaying = {
   item: { artists: Array<{ name: string }>; name: string } | null;
 };
 
+// Public: anyone can skip/pause/play. Password is only for the management
+// page. The protected-artists guard below still applies.
 export async function POST(req: NextRequest, { params }: { params: { roomId: string } }) {
-  if (!isRoomAdmin(params.roomId)) return NextResponse.json({ error: "Wrong room password" }, { status: 401 });
-
   const body = (await req.json().catch(() => null)) as { action?: unknown } | null;
   const action = body?.action as Action | undefined;
   if (!action || !(action in ACTIONS)) {

@@ -2,8 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isRoomAdmin } from "@/lib/session";
 import { addBlockedArtist, getBlockedArtists, removeBlockedArtist } from "@/lib/rooms";
 
+// GET is public so the playback UI can know which artists are protected
+// even when the visitor isn't a room admin. Adding/removing entries
+// (POST/DELETE) still requires the room password.
 export async function GET(_req: Request, { params }: { params: { roomId: string } }) {
-  if (!isRoomAdmin(params.roomId)) return NextResponse.json({ error: "Wrong room password" }, { status: 401 });
   const artists = await getBlockedArtists(params.roomId);
   return NextResponse.json({ artists });
 }

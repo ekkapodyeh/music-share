@@ -13,7 +13,6 @@ export function RequestUI({ roomId, roomName }: { roomId: string; roomName: stri
   const playback = usePlayback(queueUrl, gateUrl, 6000);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
-  const [isAdminUser, setIsAdminUser] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function showToast(t: NonNullable<Toast>) {
@@ -25,13 +24,6 @@ export function RequestUI({ roomId, roomName }: { roomId: string; roomName: stri
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
   }, []);
-
-  useEffect(() => {
-    fetch(`/api/rooms/${roomId}/auth/status`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => setIsAdminUser(Boolean(j?.admin)))
-      .catch(() => {});
-  }, [roomId]);
 
   async function addToQueue(track: SearchTrack) {
     setPendingId(track.id);
@@ -76,13 +68,11 @@ export function RequestUI({ roomId, roomName }: { roomId: string; roomName: stri
         </div>
         <aside className="col-right">
           <NowPlayingCard state={playback} />
-          {isAdminUser ? (
-            <HostControls
-              roomId={roomId}
-              isPlaying={!!playback?.is_playing}
-              currentArtists={playback?.current?.artists}
-            />
-          ) : null}
+          <HostControls
+            roomId={roomId}
+            isPlaying={!!playback?.is_playing}
+            currentArtists={playback?.current?.artists}
+          />
           <QueueList state={playback} />
         </aside>
       </div>
