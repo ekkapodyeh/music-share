@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { exchangeCodeForTokens } from "@/lib/spotify";
 import { setRoomTokens, getRoom } from "@/lib/rooms";
-import { isRoomAdmin, OAUTH_STATE_COOKIE } from "@/lib/session";
+import { OAUTH_STATE_COOKIE } from "@/lib/session";
 
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);

@@ -1,27 +1,18 @@
 import type { RoomOpenStatus } from "@/lib/rooms";
 
-function fmtThai(ms?: number): string | null {
-  if (!ms) return null;
-  try {
-    return new Date(ms).toLocaleString("th-TH", {
-      dateStyle: "medium",
-      timeStyle: "short"
-    });
-  } catch {
-    return null;
-  }
-}
-
 export function ClosedScreen({ roomName, status }: { roomName: string; status: RoomOpenStatus }) {
   const reason =
-    status.reason === "before_opening"
-      ? "ระบบยังไม่เปิดให้ขอเพลง"
-      : status.reason === "manually_closed"
-        ? "ระบบขอเพลงถูกปิดไว้"
-        : "หมดเวลาทำการ";
+    status.reason === "manually_closed" ? "ระบบขอเพลงถูกปิดไว้" : "หมดเวลาทำการ";
 
-  const opensAt = fmtThai(status.opensAt);
-  const closesAt = fmtThai(status.closesAt);
+  const hasHours = status.opensAt || status.closesAt;
+  const hours =
+    status.opensAt && status.closesAt
+      ? `${status.opensAt} – ${status.closesAt}`
+      : status.opensAt
+        ? `เปิดเวลา ${status.opensAt}`
+        : status.closesAt
+          ? `ปิดเวลา ${status.closesAt}`
+          : null;
 
   return (
     <div className="container">
@@ -35,15 +26,10 @@ export function ClosedScreen({ roomName, status }: { roomName: string; status: R
         </div>
         <h1 className="hero-title">{reason}</h1>
         <p className="hero-sub">
-          ห้อง <strong>{roomName}</strong> ปิดรับคำขอเพลงแล้ว
-          {status.reason === "after_closing" && closesAt
-            ? ` ปิดเมื่อ ${closesAt}`
-            : status.reason === "before_opening" && opensAt
-              ? ` ระบบจะเปิดอีกครั้งเวลา ${opensAt}`
-              : ""}
+          ห้อง <strong>{roomName}</strong> ปิดรับคำขอเพลงในตอนนี้
         </p>
-        {status.opensAt && status.reason === "before_opening" ? (
-          <p className="hero-note">เปิดอีกครั้งเวลา {opensAt}</p>
+        {hasHours && status.reason === "out_of_hours" ? (
+          <p className="hero-note">เวลาทำการรายวัน: {hours}</p>
         ) : null}
       </section>
     </div>

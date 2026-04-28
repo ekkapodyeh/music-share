@@ -16,9 +16,25 @@ export function isKvConfigured(): boolean {
 
 export type Schedule = {
   enabled?: boolean; // master switch; defaults true
-  opensAt?: number;  // ms epoch
-  closesAt?: number; // ms epoch
+  opensAt?: string;  // "HH:MM" 24-hour, daily recurring
+  closesAt?: string; // "HH:MM" 24-hour, daily recurring
 };
+
+const SCHEDULE_TZ = process.env.SCHEDULE_TZ || "Asia/Bangkok";
+
+function currentHHMM(): string {
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: SCHEDULE_TZ,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  });
+  return fmt.format(new Date());
+}
+
+function isValidHHMM(s: unknown): s is string {
+  return typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+}
 
 export type Room = {
   id: string;
@@ -30,9 +46,9 @@ export type Room = {
 
 export type RoomOpenStatus = {
   open: boolean;
-  reason?: "manually_closed" | "before_opening" | "after_closing";
-  opensAt?: number;
-  closesAt?: number;
+  reason?: "manually_closed" | "out_of_hours";
+  opensAt?: string;
+  closesAt?: string;
   enabled?: boolean;
 };
 
@@ -44,16 +60,25 @@ export type RoomPublic = Omit<Room, "passwordHash"> & {
 export function isRoomOpen(room: Room): RoomOpenStatus {
   const s = room.schedule;
   const enabled = s?.enabled !== false;
-  const base = {
-    enabled,
-    opensAt: s?.opensAt,
-    closesAt: s?.closesAt
-  };
+  const base = { enabled, opensAt: s?.opensAt, closesAt: s?.closesAt };
   if (!enabled) return { open: false, reason: "manually_closed", ...base };
-  const now = Date.now();
-  if (s?.opensAt && now < s.opensAt) return { open: false, reason: "before_opening", ...base };
-  if (s?.closesAt && now > s.closesAt) return { open: false, reason: "after_closing", ...base };
-  return { open: true, ...base };
+
+  const open = isValidHHMM(s?.opensAt) ? s!.opensAt : null;
+  const close = isValidHHMM(s?.closesAt) ? s!.closesAt : null;
+  if (!open && !close) return { open: true, ...base };
+
+  const now = currentHHMM();
+  // Same-day window: open <= close → open if now in [open, close]
+  // Wrap-midnight: open > close → open if now >= open OR now <= close
+  let inWindow: boolean;
+  if (open && close) {
+    inWindow = open <= close ? now >= open && now <= close : now >= open || now <= close;
+  } else if (open) {
+    inWindow = now >= open;
+  } else {
+    inWindow = now <= (close as string);
+  }
+  return inWindow ? { open: true, ...base } : { open: false, reason: "out_of_hours", ...base };
 }
 
 export function toRoomPublic(r: Room): RoomPublic {
@@ -120,15 +145,10 @@ export async function createRoom(name: string, password: string): Promise<Room> 
 export async function updateRoomSchedule(id: string, schedule: Schedule): Promise<void> {
   const room = await getRoom(id);
   if (!room) throw new Error("Room not found");
-  // Sanitize incoming values
   const clean: Schedule = {};
   if (typeof schedule.enabled === "boolean") clean.enabled = schedule.enabled;
-  if (typeof schedule.opensAt === "number" && Number.isFinite(schedule.opensAt)) {
-    clean.opensAt = schedule.opensAt;
-  }
-  if (typeof schedule.closesAt === "number" && Number.isFinite(schedule.closesAt)) {
-    clean.closesAt = schedule.closesAt;
-  }
+  if (isValidHHMM(schedule.opensAt)) clean.opensAt = schedule.opensAt;
+  if (isValidHHMM(schedule.closesAt)) clean.closesAt = schedule.closesAt;
   await kv.set(ROOM_KEY(id), { ...room, schedule: clean });
 }
 

@@ -54,6 +54,10 @@ export function isAdmin(): boolean {
   return true;
 }
 
+// Room admin cookie is intentionally short-lived so admins must re-enter
+// the password every time they come back to /admin/[id].
+const ROOM_ADMIN_TTL_SECONDS = 30 * 60; // 30 minutes
+
 export function setRoomAdminCookie(roomId: string) {
   const issued = Date.now().toString();
   const sig = createHmac("sha256", secret()).update(`${roomId}.${issued}`).digest("hex");
@@ -62,7 +66,7 @@ export function setRoomAdminCookie(roomId: string) {
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: 7 * ONE_DAY
+    maxAge: ROOM_ADMIN_TTL_SECONDS
   });
 }
 
@@ -80,7 +84,7 @@ export function isRoomAdmin(roomId: string): boolean {
   if (!timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(expected, "hex"))) return false;
   const issuedMs = Number(issued);
   if (!Number.isFinite(issuedMs)) return false;
-  return Date.now() - issuedMs < 7 * ONE_DAY * 1000;
+  return Date.now() - issuedMs < ROOM_ADMIN_TTL_SECONDS * 1000;
 }
 
 export const OAUTH_STATE_COOKIE = "sr_oauth_state";

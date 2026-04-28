@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 
 type RoomStatusInfo = {
   open: boolean;
-  reason?: "manually_closed" | "before_opening" | "after_closing";
+  reason?: "manually_closed" | "out_of_hours";
   enabled?: boolean;
-  opensAt?: number;
-  closesAt?: number;
+  opensAt?: string;
+  closesAt?: string;
 };
 
 type Status = {
@@ -41,6 +41,24 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
     }
     setStatus(await res.json());
   }
+
+  // Best-effort clear of the room cookie when the admin leaves /admin/[id]
+  // so the modal asks for the password again on the next visit.
+  useEffect(() => {
+    function clearRoomCookie() {
+      try {
+        fetch(`/api/rooms/${roomId}/login`, {
+          method: "DELETE",
+          keepalive: true
+        }).catch(() => {});
+      } catch {}
+    }
+    window.addEventListener("pagehide", clearRoomCookie);
+    return () => {
+      window.removeEventListener("pagehide", clearRoomCookie);
+      clearRoomCookie();
+    };
+  }, [roomId]);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -264,19 +282,6 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
   );
 }
 
-function toLocalInput(ms?: number): string {
-  if (!ms) return "";
-  const d = new Date(ms);
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function fromLocalInput(s: string): number | undefined {
-  if (!s) return undefined;
-  const ms = new Date(s).getTime();
-  return Number.isFinite(ms) ? ms : undefined;
-}
-
 function ScheduleSection({
   roomId,
   initial,
@@ -287,13 +292,13 @@ function ScheduleSection({
   onSaved: () => Promise<void> | void;
 }) {
   const [enabled, setEnabled] = useState(initial.enabled !== false);
-  const [opensAt, setOpensAt] = useState<string>(toLocalInput(initial.opensAt));
-  const [closesAt, setClosesAt] = useState<string>(toLocalInput(initial.closesAt));
+  const [opensAt, setOpensAt] = useState<string>(initial.opensAt ?? "");
+  const [closesAt, setClosesAt] = useState<string>(initial.closesAt ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  async function save(payload: { enabled?: boolean; opensAt?: number; closesAt?: number }) {
+  async function save(payload: { enabled?: boolean; opensAt?: string; closesAt?: string }) {
     setBusy(true);
     setErr(null);
     setMsg(null);
@@ -320,23 +325,24 @@ function ScheduleSection({
     e.preventDefault();
     save({
       enabled,
-      opensAt: fromLocalInput(opensAt),
-      closesAt: fromLocalInput(closesAt)
+      opensAt: opensAt || undefined,
+      closesAt: closesAt || undefined
     });
   }
 
   const statusBadge = initial.open
     ? <span className="pill ok">🟢 ระบบเปิดอยู่</span>
     : <span className="pill warn">🔴 ระบบปิด — {
-        initial.reason === "before_opening" ? "ยังไม่ถึงเวลาเปิด"
-        : initial.reason === "after_closing" ? "หมดเวลาทำการ"
-        : "ปิดด้วยตนเอง"
+        initial.reason === "out_of_hours" ? "นอกเวลาทำการ" : "ปิดด้วยตนเอง"
       }</span>;
 
   return (
     <section className="admin-card">
-      <h2>⏰ เวลาเปิด-ปิดระบบขอเพลง</h2>
-      <p>กำหนดเวลาเปิด/ปิดระบบขอเพลง — หลังเวลาที่กำหนด หน้าแขกจะแสดง "หมดเวลาทำการ" และเพิ่มเข้าคิวไม่ได้</p>
+      <h2>⏰ เวลาเปิด-ปิดระบบขอเพลง (รายวัน)</h2>
+      <p>
+        กำหนดช่วงเวลาที่เปิดให้ขอเพลงในแต่ละวัน — นอกช่วงนี้หน้าแขกจะแสดง "หมดเวลาทำการ"
+        และเพิ่มเข้าคิวไม่ได้ (ทำงานทุกวันซ้ำๆ; เวลาตามโซน Asia/Bangkok)
+      </p>
       <p style={{ marginTop: 4 }}>{statusBadge}</p>
 
       <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 8 }}>
@@ -350,29 +356,36 @@ function ScheduleSection({
           เปิดระบบ (Master switch — ถ้าปิด ทุกคนจะเห็น "หมดเวลาทำการ")
         </label>
 
-        <label className="modal-label">
-          เวลาเปิดอัตโนมัติ (ถ้าไม่ใส่ = เปิดทันทีตามสวิตช์ด้านบน)
-          <input
-            type="datetime-local"
-            className="input"
-            value={opensAt}
-            onChange={(e) => setOpensAt(e.target.value)}
-          />
-        </label>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <label className="modal-label">
+            เวลาเริ่มเปิด
+            <input
+              type="time"
+              className="input"
+              value={opensAt}
+              onChange={(e) => setOpensAt(e.target.value)}
+              step={60}
+            />
+          </label>
+          <label className="modal-label">
+            เวลาปิด
+            <input
+              type="time"
+              className="input"
+              value={closesAt}
+              onChange={(e) => setClosesAt(e.target.value)}
+              step={60}
+            />
+          </label>
+        </div>
 
-        <label className="modal-label">
-          เวลาปิดอัตโนมัติ (ถ้าไม่ใส่ = ไม่ปิดอัตโนมัติ)
-          <input
-            type="datetime-local"
-            className="input"
-            value={closesAt}
-            onChange={(e) => setClosesAt(e.target.value)}
-          />
-        </label>
+        <p style={{ color: "var(--muted)", fontSize: 12, margin: 0 }}>
+          ถ้าเวลาปิดน้อยกว่าเวลาเปิด (เช่น เปิด 22:00 ปิด 02:00) ระบบจะข้ามเที่ยงคืนให้
+        </p>
 
         <div className="admin-row">
           <button className="btn primary" disabled={busy}>
-            {busy ? "บันทึก…" : "บันทึก schedule"}
+            {busy ? "บันทึก…" : "บันทึก"}
           </button>
           <button
             type="button"
