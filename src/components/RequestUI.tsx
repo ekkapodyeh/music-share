@@ -77,7 +77,11 @@ export function RequestUI({ roomId, roomName }: { roomId: string; roomName: stri
         <aside className="col-right">
           <NowPlayingCard state={playback} />
           {isAdminUser ? (
-            <HostControls roomId={roomId} isPlaying={!!playback?.is_playing} />
+            <HostControls
+              roomId={roomId}
+              isPlaying={!!playback?.is_playing}
+              currentArtists={playback?.current?.artists}
+            />
           ) : null}
           <QueueList state={playback} />
         </aside>

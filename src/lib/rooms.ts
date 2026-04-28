@@ -17,6 +17,7 @@ export type Room = {
 
 const ROOM_KEY = (id: string) => `room:${id}`;
 const ROOM_TOKENS_KEY = (id: string) => `room:${id}:tokens`;
+const ROOM_BLOCKLIST_KEY = (id: string) => `room:${id}:blocklist`;
 const ROOMS_INDEX = "rooms:index";
 
 const ID_ALPHABET = "abcdefghijkmnopqrstuvwxyz23456789"; // no 0/1/l/o to avoid confusion
@@ -63,8 +64,25 @@ export async function deleteRoom(id: string): Promise<void> {
   await Promise.all([
     kv.del(ROOM_KEY(id)),
     kv.del(ROOM_TOKENS_KEY(id)),
+    kv.del(ROOM_BLOCKLIST_KEY(id)),
     kv.srem(ROOMS_INDEX, id)
   ]);
+}
+
+export async function getBlockedArtists(id: string): Promise<string[]> {
+  const items = (await kv.smembers<string[]>(ROOM_BLOCKLIST_KEY(id))) ?? [];
+  return items.sort();
+}
+
+export async function addBlockedArtist(id: string, artist: string): Promise<void> {
+  const norm = artist.trim().toLowerCase();
+  if (!norm) throw new Error("Artist name required");
+  if (norm.length > 100) throw new Error("Artist name too long");
+  await kv.sadd(ROOM_BLOCKLIST_KEY(id), norm);
+}
+
+export async function removeBlockedArtist(id: string, artist: string): Promise<void> {
+  await kv.srem(ROOM_BLOCKLIST_KEY(id), artist.trim().toLowerCase());
 }
 
 export async function getRoomTokens(id: string): Promise<StoredTokens | null> {

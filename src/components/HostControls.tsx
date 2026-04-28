@@ -1,16 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type Props = {
   roomId: string;
   isPlaying: boolean;
+  currentArtists?: string;
   onAction?: () => void;
 };
 
-export function HostControls({ roomId, isPlaying, onAction }: Props) {
+export function HostControls({ roomId, isPlaying, currentArtists, onAction }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [protectedList, setProtectedList] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetch(`/api/rooms/${roomId}/blocklist`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setProtectedList(j?.artists ?? []))
+      .catch(() => {});
+  }, [roomId]);
+
+  // Re-fetch when current track changes (so updates are picked up after admin
+  // adds/removes a protected artist while a song plays)
+  useEffect(() => {
+    if (!currentArtists) return;
+    fetch(`/api/rooms/${roomId}/blocklist`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setProtectedList(j?.artists ?? []))
+      .catch(() => {});
+  }, [roomId, currentArtists]);
+
+  const currentLower = (currentArtists ?? "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  const protectedHit = protectedList.find((p) => currentLower.includes(p));
+  const skipDisabled = !!protectedHit;
 
   async function send(action: "next" | "previous" | "pause" | "play") {
     setBusy(action);
@@ -31,7 +54,7 @@ export function HostControls({ roomId, isPlaying, onAction }: Props) {
       setError("Network error");
     } finally {
       setBusy(null);
-      setTimeout(() => setError(null), 3000);
+      setTimeout(() => setError(null), 3500);
     }
   }
 
@@ -57,14 +80,17 @@ export function HostControls({ roomId, isPlaying, onAction }: Props) {
       </button>
       <button
         className="host-btn"
-        title="Next track"
+        title={skipDisabled ? `เพลงของ ${protectedHit} ถูกคุ้มครอง` : "Next track"}
         aria-label="Next"
-        disabled={busy !== null}
+        disabled={busy !== null || skipDisabled}
         onClick={() => send("next")}
       >
-        {busy === "next" ? "…" : "⏭"}
+        {skipDisabled ? "🔒" : busy === "next" ? "…" : "⏭"}
       </button>
       {error ? <span className="host-error">{error}</span> : null}
+      {skipDisabled && !error ? (
+        <span className="host-protected">🛡️ คุ้มครอง: {protectedHit}</span>
+      ) : null}
     </div>
   );
 }

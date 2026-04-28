@@ -134,8 +134,102 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
         )}
       </section>
 
+      <BlocklistSection roomId={roomId} />
+
       {message ? <div className="toast success">{message}</div> : null}
       {error ? <div className="toast error">{error}</div> : null}
     </div>
+  );
+}
+
+function BlocklistSection({ roomId }: { roomId: string }) {
+  const [artists, setArtists] = useState<string[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function load() {
+    const r = await fetch(`/api/rooms/${roomId}/blocklist`, { cache: "no-store" });
+    if (r.ok) {
+      const j = await r.json();
+      setArtists(j.artists ?? []);
+    }
+  }
+
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [roomId]);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    const name = input.trim();
+    if (!name) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await fetch(`/api/rooms/${roomId}/blocklist`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ artist: name })
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        setErr(j.error ?? "Failed to add");
+        return;
+      }
+      setInput("");
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(name: string) {
+    setBusy(true);
+    try {
+      await fetch(`/api/rooms/${roomId}/blocklist?artist=${encodeURIComponent(name)}`, {
+        method: "DELETE"
+      });
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="admin-card">
+      <h2>🛡️ ศิลปินคุ้มครอง <span className="queue-count">{artists.length}</span></h2>
+      <p>
+        เมื่อเพลงของศิลปินในรายการนี้กำลังเล่น <strong>ปุ่ม Skip จะถูก disable</strong> —
+        ทั้ง UI และ server side ป้องกันการกดข้าม (เทียบชื่อแบบไม่สนตัวพิมพ์ใหญ่/เล็ก)
+      </p>
+      <form className="admin-row" onSubmit={add}>
+        <input
+          type="text"
+          className="input"
+          placeholder="ชื่อศิลปิน เช่น Some Artist"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          maxLength={100}
+          style={{ flex: 1, minWidth: 200 }}
+        />
+        <button className="btn primary" disabled={busy || !input.trim()}>
+          {busy ? "…" : "เพิ่ม"}
+        </button>
+      </form>
+      {err ? <p style={{ color: "var(--danger)", marginTop: 8 }}>{err}</p> : null}
+      {artists.length > 0 ? (
+        <ul className="blocklist">
+          {artists.map((a) => (
+            <li key={a} className="blocklist-item">
+              <span>{a}</span>
+              <button className="btn-mini" onClick={() => remove(a)} disabled={busy} aria-label={`Remove ${a}`}>×</button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p style={{ color: "var(--muted)", marginTop: 8, fontSize: 13 }}>
+          ยังไม่มีศิลปินที่บล็อก
+        </p>
+      )}
+    </section>
   );
 }

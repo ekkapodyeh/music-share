@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isAdmin } from "@/lib/session";
 import { spotifyApi } from "@/lib/spotify";
+import { getBlockedArtists } from "@/lib/rooms";
 
 type Action = "next" | "previous" | "pause" | "play";
 
@@ -9,6 +10,10 @@ const ACTIONS: Record<Action, { method: "POST" | "PUT"; path: string }> = {
   previous: { method: "POST", path: "/me/player/previous" },
   pause: { method: "PUT", path: "/me/player/pause" },
   play: { method: "PUT", path: "/me/player/play" }
+};
+
+type CurrentlyPlaying = {
+  item: { artists: Array<{ name: string }>; name: string } | null;
 };
 
 export async function POST(req: NextRequest, { params }: { params: { roomId: string } }) {
@@ -20,16 +25,32 @@ export async function POST(req: NextRequest, { params }: { params: { roomId: str
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
   }
 
+  // Protected-artists guard — block "next" action when current track's
+  // artist is in the room's protected list.
+  if (action === "next") {
+    const protectedArtists = await getBlockedArtists(params.roomId);
+    if (protectedArtists.length > 0) {
+      const cp = await spotifyApi<CurrentlyPlaying>(params.roomId, "/me/player/currently-playing");
+      if (cp.ok && cp.status !== 204 && cp.data?.item) {
+        const artists = cp.data.item.artists.map((a) => a.name.toLowerCase());
+        const hit = protectedArtists.find((p) => artists.includes(p));
+        if (hit) {
+          return NextResponse.json(
+            { error: `เพลงของ "${hit}" ถูกคุ้มครอง — กดข้ามไม่ได้`, protected: true },
+            { status: 403 }
+          );
+        }
+      }
+    }
+  }
+
   const { method, path } = ACTIONS[action];
   const result = await spotifyApi(params.roomId, path, { method });
 
   if (!result.ok) {
     let friendly = result.error;
-    if (result.status === 404) {
-      friendly = "No active Spotify device — open Spotify and play a track first";
-    } else if (result.status === 403) {
-      friendly = "Spotify Premium required";
-    }
+    if (result.status === 404) friendly = "No active Spotify device";
+    else if (result.status === 403) friendly = "Spotify Premium required";
     return NextResponse.json({ error: friendly }, { status: result.status });
   }
   return NextResponse.json({ ok: true });
