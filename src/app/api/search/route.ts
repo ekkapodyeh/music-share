@@ -1,0 +1,46 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { spotifyApi } from "@/lib/spotify";
+
+type SpotifySearchResponse = {
+  tracks: {
+    items: Array<{
+      id: string;
+      uri: string;
+      name: string;
+      duration_ms: number;
+      explicit: boolean;
+      popularity: number;
+      preview_url: string | null;
+      artists: Array<{ name: string }>;
+      album: { name: string; images: Array<{ url: string; width: number; height: number }> };
+    }>;
+  };
+};
+
+export async function GET(req: NextRequest) {
+  const q = new URL(req.url).searchParams.get("q")?.trim() ?? "";
+  if (!q) return NextResponse.json({ items: [] });
+
+  const params = new URLSearchParams({ q, type: "track", limit: "10" });
+  const path = `/search?${params.toString()}`;
+  const result = await spotifyApi<SpotifySearchResponse>(path);
+  if (!result.ok) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
+  }
+  const items = result.data.tracks.items.map((t) => ({
+    id: t.id,
+    uri: t.uri,
+    name: t.name,
+    duration_ms: t.duration_ms,
+    explicit: t.explicit,
+    popularity: t.popularity ?? 0,
+    preview_url: t.preview_url,
+    artists: t.artists.map((a) => a.name).join(", "),
+    album: t.album.name,
+    image: t.album.images[1]?.url ?? t.album.images[0]?.url ?? null,
+    image_lg: t.album.images[0]?.url ?? null
+  }));
+  return NextResponse.json({ items });
+}
+
+export const dynamic = "force-dynamic";

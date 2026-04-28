@@ -1,0 +1,159 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+export type PlaybackTrack = {
+  id: string;
+  uri: string;
+  name: string;
+  artists: string;
+  album: string;
+  image: string | null;
+  duration_ms: number;
+};
+
+export type PlaybackState = {
+  is_playing: boolean;
+  progress_ms: number;
+  current: PlaybackTrack | null;
+  queue: PlaybackTrack[];
+};
+
+type PlaybackResponse = PlaybackState | { error: string };
+
+export function usePlayback(intervalMs = 6000): PlaybackState | null {
+  const [state, setState] = useState<PlaybackState | null>(null);
+  const aborter = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function tick() {
+      aborter.current?.abort();
+      const ac = new AbortController();
+      aborter.current = ac;
+      try {
+        const res = await fetch("/api/queue", { cache: "no-store", signal: ac.signal });
+        if (!res.ok) {
+          if (res.status === 401 && !cancelled) {
+            window.location.href = "/";
+            return;
+          }
+          return;
+        }
+        const json = (await res.json()) as PlaybackResponse;
+        if (!cancelled && !("error" in json)) setState(json);
+      } catch {
+        // ignore aborts and transient errors
+      }
+    }
+    tick();
+    const id = setInterval(tick, intervalMs);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+      aborter.current?.abort();
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [intervalMs]);
+
+  return state;
+}
+
+function fmtTime(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(s / 60);
+  const ss = (s % 60).toString().padStart(2, "0");
+  return `${m}:${ss}`;
+}
+
+export function NowPlayingCard({ state }: { state: PlaybackState | null }) {
+  if (!state || !state.current) {
+    return (
+      <div className="now-playing">
+        <div className="np-art placeholder" />
+        <div className="meta">
+          <div className="title">{state ? "Nothing playing" : "Loading…"}</div>
+          <div className="sub">
+            {state ? "เปิด Spotify แล้วกด play เพื่อให้เครื่องของคุณกลายเป็น active device" : ""}
+          </div>
+        </div>
+        <span className="badge idle">{state?.is_playing ? "playing" : "idle"}</span>
+      </div>
+    );
+  }
+  const t = state.current;
+  const pct = t.duration_ms > 0 ? Math.min(100, (state.progress_ms / t.duration_ms) * 100) : 0;
+  return (
+    <div className="now-playing">
+      {t.image ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="np-art" src={t.image} alt="" />
+      ) : (
+        <div className="np-art placeholder" />
+      )}
+      <div className="meta">
+        <div className="title">{t.name}</div>
+        <div className="sub">{t.artists}</div>
+        <div className="progress" aria-hidden>
+          <div className="progress-bar" style={{ width: `${pct}%` }} />
+        </div>
+        <div className="progress-times">
+          <span>{fmtTime(state.progress_ms)}</span>
+          <span>{fmtTime(t.duration_ms)}</span>
+        </div>
+      </div>
+      <span className={`badge ${state.is_playing ? "" : "idle"}`}>
+        {state.is_playing ? "now playing" : "paused"}
+      </span>
+    </div>
+  );
+}
+
+export function QueueList({ state }: { state: PlaybackState | null }) {
+  if (!state) {
+    return null;
+  }
+  if (state.queue.length === 0) {
+    return (
+      <section className="queue">
+        <div className="queue-header">
+          <h2>คิวเพลง</h2>
+          <span className="queue-count">0</span>
+        </div>
+        <div className="empty queue-empty">
+          ยังไม่มีเพลงในคิว — ลองค้นหาแล้วเพิ่มเพลงด้านล่าง
+        </div>
+      </section>
+    );
+  }
+  return (
+    <section className="queue">
+      <div className="queue-header">
+        <h2>คิวเพลง</h2>
+        <span className="queue-count">{state.queue.length}</span>
+      </div>
+      <ol className="queue-list">
+        {state.queue.map((t, idx) => (
+          <li className="queue-item" key={`${t.id}-${idx}`}>
+            <span className="queue-pos">{idx + 1}</span>
+            {t.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={t.image} alt="" />
+            ) : (
+              <div style={{ width: 40, height: 40, background: "#222", borderRadius: 4 }} />
+            )}
+            <div className="meta">
+              <div className="title">{t.name}</div>
+              <div className="sub">{t.artists}</div>
+            </div>
+            <span className="duration">{fmtTime(t.duration_ms)}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
