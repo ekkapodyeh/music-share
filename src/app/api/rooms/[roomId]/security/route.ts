@@ -42,6 +42,9 @@ export async function POST(req: NextRequest, { params }: { params: { roomId: str
     if (!isRoomAdmin(roomId)) {
       return NextResponse.json({ error: "Not authorized" }, { status: 401 });
     }
+    // Re-verify the current password to confirm intent before disabling.
+    const ok = await verifyRoomPassword(roomId, password);
+    if (!ok) return NextResponse.json({ error: "Wrong password" }, { status: 401 });
     await clearRoomPassword(roomId);
     clearRoomAdminCookie(roomId);
     return NextResponse.json({ ok: true });

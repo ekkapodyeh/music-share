@@ -297,8 +297,10 @@ function SecuritySection({
 }) {
   const [showEnable, setShowEnable] = useState(false);
   const [showChange, setShowChange] = useState(false);
+  const [showDisable, setShowDisable] = useState(false);
   const [pwd, setPwd] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [disablePwd, setDisablePwd] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -358,20 +360,24 @@ function SecuritySection({
     }
   }
 
-  async function disable() {
-    if (!window.confirm("ปิดโหมดรักษาความปลอดภัย? ครั้งหน้าใครก็ตามจะเข้าหน้าจัดการห้องนี้ได้ทันที")) return;
+  async function disable(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    if (!disablePwd) { setErr("ใส่รหัสผ่านเพื่อยืนยัน"); return; }
     setBusy(true);
     try {
       const r = await fetch(`/api/rooms/${roomId}/security`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "disable" })
+        body: JSON.stringify({ action: "disable", password: disablePwd })
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
         setErr(j.error ?? "Failed");
         return;
       }
+      setDisablePwd("");
+      setShowDisable(false);
       setMsg("ปิดโหมดรักษาความปลอดภัยแล้ว ✓");
       setTimeout(() => setMsg(null), 3000);
       await onChange();
@@ -391,16 +397,18 @@ function SecuritySection({
             </span>
           </p>
           <p>การเข้าหน้าจัดการห้องนี้ต้องใส่รหัสผ่าน</p>
-          {!showChange ? (
+          {!showChange && !showDisable ? (
             <div className="admin-row">
-              <button className="btn" onClick={() => setShowChange(true)} disabled={busy}>
-                🔑 แก้ไขรหัสผ่าน
+              <button className="btn" onClick={() => { setShowChange(true); setShowDisable(false); setErr(null); }} disabled={busy}>
+                🔑 เปลี่ยนรหัสผ่าน
               </button>
-              <button className="btn danger" onClick={disable} disabled={busy}>
+              <button className="btn danger" onClick={() => { setShowDisable(true); setShowChange(false); setErr(null); }} disabled={busy}>
                 ปิดโหมดรักษาความปลอดภัย
               </button>
             </div>
-          ) : (
+          ) : null}
+
+          {showChange ? (
             <form onSubmit={changePwd} style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }}>
               <input
                 type="password"
@@ -431,7 +439,36 @@ function SecuritySection({
                 </button>
               </div>
             </form>
-          )}
+          ) : null}
+
+          {showDisable ? (
+            <form onSubmit={disable} style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }}>
+              <p style={{ color: "var(--muted)", margin: 0, fontSize: 13 }}>
+                ⚠️ ใส่รหัสผ่านห้องเพื่อยืนยันการปิดโหมด — ครั้งหน้าใครก็ตามจะเข้าหน้าจัดการห้องนี้ได้ทันที
+              </p>
+              <input
+                type="password"
+                className="input"
+                placeholder="รหัสผ่านห้องปัจจุบัน"
+                value={disablePwd}
+                onChange={(e) => setDisablePwd(e.target.value)}
+                autoFocus
+              />
+              <div className="admin-row">
+                <button className="btn danger" disabled={busy || !disablePwd}>
+                  {busy ? "ปิด…" : "ยืนยันปิดโหมด"}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => { setShowDisable(false); setDisablePwd(""); setErr(null); }}
+                  disabled={busy}
+                >
+                  ยกเลิก
+                </button>
+              </div>
+            </form>
+          ) : null}
         </>
       ) : (
         <>
