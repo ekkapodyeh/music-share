@@ -10,7 +10,7 @@ export type PlaybackTrack = {
   album: string;
   image: string | null;
   duration_ms: number;
-  source?: "user" | "auto";
+  source?: "manual" | "auto";
 };
 
 export type PlaybackState = {
@@ -150,8 +150,8 @@ function QueueGroup({ tracks, label, icon }: { tracks: PlaybackTrack[]; label: s
 
 export function QueueList({ state }: { state: PlaybackState | null }) {
   if (!state) return null;
-  const userQueue = state.queue.filter((t) => t.source === "user");
-  const autoQueue = state.queue.filter((t) => t.source !== "user");
+  const manualQueue = state.queue.filter((t) => t.source !== "auto");
+  const autoQueue = state.queue.filter((t) => t.source === "auto");
   if (state.queue.length === 0) {
     return (
       <section className="queue">
@@ -171,8 +171,8 @@ export function QueueList({ state }: { state: PlaybackState | null }) {
         <h2>คิวเพลง</h2>
         <span className="queue-count">{state.queue.length}</span>
       </div>
-      <QueueGroup tracks={userQueue} label="แขกขอเข้า" icon="🙋" />
-      <QueueGroup tracks={autoQueue} label="ระบบ Spotify จัดให้" icon="🎵" />
+      <QueueGroup tracks={manualQueue} label="เพลงที่เลือก" icon="🎵" />
+      <QueueGroup tracks={autoQueue} label="Spotify auto" icon="🤖" />
     </section>
   );
 }

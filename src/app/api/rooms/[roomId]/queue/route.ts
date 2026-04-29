@@ -20,9 +20,20 @@ type SpotifyPlaybackState = {
   is_playing: boolean;
   progress_ms: number | null;
   item: SpotifyTrackLite | null;
+  context: { uri: string; type: string } | null;
 };
 
-function trim(t: SpotifyTrackLite, source: "user" | "auto") {
+type PlaylistTracksResponse = {
+  items: Array<{ track: { uri: string } | null }>;
+  next: string | null;
+};
+
+type AlbumTracksResponse = {
+  items: Array<{ uri: string }>;
+  next: string | null;
+};
+
+function trim(t: SpotifyTrackLite, source: "manual" | "auto") {
   return {
     id: t.id,
     uri: t.uri,
@@ -33,6 +44,33 @@ function trim(t: SpotifyTrackLite, source: "user" | "auto") {
     image: t.album.images[0]?.url ?? null,
     source
   };
+}
+
+async function fetchContextTrackUris(
+  roomId: string,
+  context: { uri: string; type: string }
+): Promise<string[]> {
+  const [, type, id] = context.uri.split(":"); // e.g. spotify:playlist:abc
+  if (!id) return [];
+
+  if (type === "playlist") {
+    const r = await spotifyApi<PlaylistTracksResponse>(
+      roomId,
+      `/playlists/${id}/tracks?fields=items(track(uri))&limit=100`
+    );
+    if (!r.ok) return [];
+    return r.data.items.map((i) => i.track?.uri).filter((u): u is string => !!u);
+  }
+
+  if (type === "album") {
+    const r = await spotifyApi<AlbumTracksResponse>(roomId, `/albums/${id}/tracks?limit=50`);
+    if (!r.ok) return [];
+    return r.data.items.map((i) => i.uri).filter((u): u is string => !!u);
+  }
+
+  // artist / show / episode contexts: skip — Spotify auto-fill there is
+  // hard to enumerate. Treat everything as manual.
+  return [];
 }
 
 export async function GET(_req: Request, { params }: { params: { roomId: string } }) {
@@ -49,20 +87,40 @@ export async function GET(_req: Request, { params }: { params: { roomId: string 
 
   const data = queueResult.data;
   const playing = stateResult.ok && stateResult.status !== 204 ? stateResult.data : null;
-  const consumed = new Set<string>();
+
+  // Build set of "auto-fill" URIs: tracks after the currently playing one
+  // in the active playlist/album context.
+  const autoUriSet = new Set<string>();
+  if (playing?.context && playing.item?.uri) {
+    const ctxTracks = await fetchContextTrackUris(roomId, playing.context);
+    if (ctxTracks.length > 0) {
+      const idx = ctxTracks.indexOf(playing.item.uri);
+      if (idx >= 0) ctxTracks.slice(idx + 1).forEach((u) => autoUriSet.add(u));
+    }
+  }
+
+  const consumedUserWeb = new Set<string>();
+  const consumedAuto = new Set<string>();
 
   const queue = (data?.queue ?? []).slice(0, 30).map((t) => {
-    // Match each Spotify-queued track to a stored user-add (consume on
-    // first match so duplicates don't all light up as "user").
-    const isUser = !consumed.has(t.uri) && userUris.has(t.uri);
-    if (isUser) consumed.add(t.uri);
-    return trim(t, isUser ? "user" : "auto");
+    // Priority 1: tracks added through our web app
+    if (!consumedUserWeb.has(t.uri) && userUris.has(t.uri)) {
+      consumedUserWeb.add(t.uri);
+      return trim(t, "manual");
+    }
+    // Priority 2: tracks already lined up by playlist/album context
+    if (!consumedAuto.has(t.uri) && autoUriSet.has(t.uri)) {
+      consumedAuto.add(t.uri);
+      return trim(t, "auto");
+    }
+    // Default: host queued it manually inside the Spotify app
+    return trim(t, "manual");
   });
 
   return NextResponse.json({
     is_playing: playing?.is_playing ?? false,
     progress_ms: playing?.progress_ms ?? 0,
-    current: data?.currently_playing ? trim(data.currently_playing, "auto") : null,
+    current: data?.currently_playing ? trim(data.currently_playing, "manual") : null,
     queue
   });
 }
@@ -86,7 +144,6 @@ export async function POST(req: NextRequest, { params }: { params: { roomId: str
     );
   }
 
-  // Record the URI as user-added so the GET can flag it correctly.
   await recordUserQueueAdd(params.roomId, uri);
   return NextResponse.json({ ok: true });
 }
