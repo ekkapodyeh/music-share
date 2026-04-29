@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { spotifyApi } from "@/lib/spotify";
-import { getRoom, isRoomOpen } from "@/lib/rooms";
 
 type SpotifyTrackLite = {
   id: string;
@@ -36,17 +35,13 @@ function trim(t: SpotifyTrackLite) {
 
 export async function GET(_req: Request, { params }: { params: { roomId: string } }) {
   const roomId = params.roomId;
-  const room = await getRoom(roomId);
-  if (!room) return NextResponse.json({ error: "Room not found" }, { status: 404 });
-  const openStatus = isRoomOpen(room);
-
   const [queueResult, stateResult] = await Promise.all([
     spotifyApi<SpotifyQueueResponse>(roomId, "/me/player/queue"),
     spotifyApi<SpotifyPlaybackState>(roomId, "/me/player")
   ]);
 
   if (!queueResult.ok) {
-    return NextResponse.json({ error: queueResult.error, closed: !openStatus.open }, { status: queueResult.status });
+    return NextResponse.json({ error: queueResult.error }, { status: queueResult.status });
   }
 
   const data = queueResult.data;
@@ -56,23 +51,11 @@ export async function GET(_req: Request, { params }: { params: { roomId: string 
     is_playing: playing?.is_playing ?? false,
     progress_ms: playing?.progress_ms ?? 0,
     current: data?.currently_playing ? trim(data.currently_playing) : null,
-    queue: (data?.queue ?? []).slice(0, 20).map(trim),
-    closed: !openStatus.open,
-    status: openStatus
+    queue: (data?.queue ?? []).slice(0, 20).map(trim)
   });
 }
 
 export async function POST(req: NextRequest, { params }: { params: { roomId: string } }) {
-  const room = await getRoom(params.roomId);
-  if (!room) return NextResponse.json({ error: "Room not found" }, { status: 404 });
-  const openStatus = isRoomOpen(room);
-  if (!openStatus.open) {
-    return NextResponse.json(
-      { error: "หมดเวลาทำการ ไม่สามารถเพิ่มเข้าคิวได้", closed: true, status: openStatus },
-      { status: 403 }
-    );
-  }
-
   const body = (await req.json().catch(() => null)) as { uri?: unknown } | null;
   const uri = typeof body?.uri === "string" ? body.uri : "";
   if (!/^spotify:track:[A-Za-z0-9]+$/.test(uri)) {

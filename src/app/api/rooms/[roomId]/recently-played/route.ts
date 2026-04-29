@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { spotifyApi } from "@/lib/spotify";
-import { getRoom, isRoomOpen } from "@/lib/rooms";
+import { getRoom } from "@/lib/rooms";
 
 type SpotifyRecentlyPlayed = {
   items: Array<{
@@ -21,9 +21,6 @@ type SpotifyRecentlyPlayed = {
 export async function GET(_req: Request, { params }: { params: { roomId: string } }) {
   const room = await getRoom(params.roomId);
   if (!room) return NextResponse.json({ error: "Room not found" }, { status: 404 });
-  if (!isRoomOpen(room).open) {
-    return NextResponse.json({ items: [], closed: true });
-  }
   const result = await spotifyApi<SpotifyRecentlyPlayed>(
     params.roomId,
     "/me/player/recently-played?limit=20"

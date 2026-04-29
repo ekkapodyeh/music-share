@@ -14,81 +14,23 @@ export function isKvConfigured(): boolean {
   );
 }
 
-export type Schedule = {
-  enabled?: boolean; // master switch; defaults true
-  opensAt?: string;  // "HH:MM" 24-hour, daily recurring
-  closesAt?: string; // "HH:MM" 24-hour, daily recurring
-};
-
-const SCHEDULE_TZ = process.env.SCHEDULE_TZ || "Asia/Bangkok";
-
-function currentHHMM(): string {
-  const fmt = new Intl.DateTimeFormat("en-GB", {
-    timeZone: SCHEDULE_TZ,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false
-  });
-  return fmt.format(new Date());
-}
-
-function isValidHHMM(s: unknown): s is string {
-  return typeof s === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
-}
-
 export type Room = {
   id: string;
   name: string;
   createdAt: number;
   passwordHash?: string;
-  schedule?: Schedule;
-};
-
-export type RoomOpenStatus = {
-  open: boolean;
-  reason?: "manually_closed" | "out_of_hours";
-  opensAt?: string;
-  closesAt?: string;
-  enabled?: boolean;
 };
 
 export type RoomPublic = Omit<Room, "passwordHash"> & {
   hasPassword: boolean;
-  status: RoomOpenStatus;
 };
-
-export function isRoomOpen(room: Room): RoomOpenStatus {
-  const s = room.schedule;
-  const enabled = s?.enabled !== false;
-  const base = { enabled, opensAt: s?.opensAt, closesAt: s?.closesAt };
-  if (!enabled) return { open: false, reason: "manually_closed", ...base };
-
-  const open = isValidHHMM(s?.opensAt) ? s!.opensAt : null;
-  const close = isValidHHMM(s?.closesAt) ? s!.closesAt : null;
-  if (!open && !close) return { open: true, ...base };
-
-  const now = currentHHMM();
-  // Same-day window: open <= close → open if now in [open, close]
-  // Wrap-midnight: open > close → open if now >= open OR now <= close
-  let inWindow: boolean;
-  if (open && close) {
-    inWindow = open <= close ? now >= open && now <= close : now >= open || now <= close;
-  } else if (open) {
-    inWindow = now >= open;
-  } else {
-    inWindow = now <= (close as string);
-  }
-  return inWindow ? { open: true, ...base } : { open: false, reason: "out_of_hours", ...base };
-}
 
 export function toRoomPublic(r: Room): RoomPublic {
   return {
     id: r.id,
     name: r.name,
     createdAt: r.createdAt,
-    schedule: r.schedule,
-    hasPassword: !!r.passwordHash,
-    status: isRoomOpen(r)
+    hasPassword: !!r.passwordHash
   };
 }
 
@@ -121,10 +63,15 @@ export async function getRoom(id: string): Promise<Room | null> {
   return (await kv.get<Room>(ROOM_KEY(id))) ?? null;
 }
 
-export async function createRoom(name: string, password: string): Promise<Room> {
+export async function createRoom(name: string, password?: string): Promise<Room> {
   const trimmed = name.trim().slice(0, 60);
   if (!trimmed) throw new Error("Room name is required");
-  if (!password || password.length < 4) throw new Error("Password must be at least 4 characters");
+  // Password is optional — if provided it must be at least 4 chars; if
+  // omitted the room has no passwordHash and anyone with the link can
+  // open the management page (no gate).
+  if (password && password.length > 0 && password.length < 4) {
+    throw new Error("Password must be at least 4 characters");
+  }
 
   let id = generateRoomId();
   for (let i = 0; i < 5; i++) {
@@ -136,20 +83,10 @@ export async function createRoom(name: string, password: string): Promise<Room> 
     id,
     name: trimmed,
     createdAt: Date.now(),
-    passwordHash: hashPassword(password)
+    ...(password && password.length > 0 ? { passwordHash: hashPassword(password) } : {})
   };
   await Promise.all([kv.set(ROOM_KEY(id), room), kv.sadd(ROOMS_INDEX, id)]);
   return room;
-}
-
-export async function updateRoomSchedule(id: string, schedule: Schedule): Promise<void> {
-  const room = await getRoom(id);
-  if (!room) throw new Error("Room not found");
-  const clean: Schedule = {};
-  if (typeof schedule.enabled === "boolean") clean.enabled = schedule.enabled;
-  if (isValidHHMM(schedule.opensAt)) clean.opensAt = schedule.opensAt;
-  if (isValidHHMM(schedule.closesAt)) clean.closesAt = schedule.closesAt;
-  await kv.set(ROOM_KEY(id), { ...room, schedule: clean });
 }
 
 export async function updateRoomPassword(id: string, newPassword: string): Promise<void> {
@@ -165,7 +102,6 @@ export async function updateRoomPassword(id: string, newPassword: string): Promi
 export async function verifyRoomPassword(id: string, password: string): Promise<boolean> {
   const room = await getRoom(id);
   if (!room) return false;
-  // Legacy rooms without a password are wide open (won't block existing data).
   if (!room.passwordHash) return true;
   const a = Buffer.from(hashPassword(password));
   const b = Buffer.from(room.passwordHash);

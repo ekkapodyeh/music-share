@@ -1,21 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
-type RoomStatusInfo = {
-  open: boolean;
-  reason?: "manually_closed" | "out_of_hours";
-  enabled?: boolean;
-  opensAt?: string;
-  closesAt?: string;
-};
+import { useEffect, useRef, useState } from "react";
 
 type Status = {
   admin: boolean;
   configured: boolean;
   connected: boolean;
   profile?: { id: string; display_name: string; product: string | null } | null;
-  room: { id: string; name: string; hasPassword: boolean; status: RoomStatusInfo };
+  room: { id: string; name: string; hasPassword: boolean };
   error?: string;
 };
 
@@ -28,6 +20,9 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
   const [password, setPassword] = useState("");
   const [loginErr, setLoginErr] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
+  // Skip the auto-clear cookie cleanup when leaving for OAuth — we need
+  // the cookie to survive the round-trip back to /admin/[id].
+  const skipCleanupRef = useRef(false);
 
   async function refresh() {
     const res = await fetch(`/api/rooms/${roomId}/auth/status`, { cache: "no-store" });
@@ -44,8 +39,11 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
 
   // Best-effort clear of the room cookie when the admin leaves /admin/[id]
   // so the modal asks for the password again on the next visit.
+  // Skipped when going through the Spotify OAuth flow (round-trip needs
+  // the cookie to survive).
   useEffect(() => {
     function clearRoomCookie() {
+      if (skipCleanupRef.current) return;
       try {
         fetch(`/api/rooms/${roomId}/login`, {
           method: "DELETE",
@@ -116,6 +114,7 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
   }
 
   function connect() {
+    skipCleanupRef.current = true;
     window.location.href = `/api/rooms/${roomId}/auth/login`;
   }
 
@@ -258,12 +257,6 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
         )}
       </section>
 
-      <ScheduleSection
-        roomId={roomId}
-        initial={status.room.status}
-        onSaved={refresh}
-      />
-
       <BlocklistSection roomId={roomId} />
 
       <ChangePasswordSection roomId={roomId} />
@@ -279,87 +272,6 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
       {message ? <div className="toast success">{message}</div> : null}
       {error ? <div className="toast error">{error}</div> : null}
     </div>
-  );
-}
-
-function ScheduleSection({
-  roomId,
-  initial,
-  onSaved
-}: {
-  roomId: string;
-  initial: RoomStatusInfo;
-  onSaved: () => Promise<void> | void;
-}) {
-  const [opensAt, setOpensAt] = useState<string>(initial.opensAt ?? "");
-  const [closesAt, setClosesAt] = useState<string>(initial.closesAt ?? "");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setErr(null);
-    setMsg(null);
-    try {
-      const r = await fetch(`/api/rooms/${roomId}/schedule`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          enabled: true,
-          opensAt: opensAt || undefined,
-          closesAt: closesAt || undefined
-        })
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        setErr(j.error ?? "Failed");
-        return;
-      }
-      setMsg("บันทึกแล้ว ✓");
-      setTimeout(() => setMsg(null), 2500);
-      await onSaved();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="admin-card">
-      <h2>⏰ เวลาเปิด-ปิดระบบขอเพลง</h2>
-      <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 8 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <label className="modal-label">
-            เวลาเริ่มเปิด
-            <input
-              type="time"
-              className="input"
-              value={opensAt}
-              onChange={(e) => setOpensAt(e.target.value)}
-              step={60}
-            />
-          </label>
-          <label className="modal-label">
-            เวลาปิด
-            <input
-              type="time"
-              className="input"
-              value={closesAt}
-              onChange={(e) => setClosesAt(e.target.value)}
-              step={60}
-            />
-          </label>
-        </div>
-        <div className="admin-row">
-          <button className="btn primary" disabled={busy}>
-            {busy ? "บันทึก…" : "บันทึก"}
-          </button>
-        </div>
-      </form>
-      {err ? <p style={{ color: "var(--danger)", marginTop: 8 }}>{err}</p> : null}
-      {msg ? <p className="pill ok" style={{ display: "inline-flex", marginTop: 8 }}>{msg}</p> : null}
-    </section>
   );
 }
 

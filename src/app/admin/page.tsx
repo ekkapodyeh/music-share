@@ -191,14 +191,15 @@ function CreateRoomModal({
     e.preventDefault();
     setErr(null);
     if (!name.trim()) return setErr("ใส่ชื่อห้องก่อน");
-    if (password.length < 4) return setErr("รหัสผ่านต้องอย่างน้อย 4 ตัวอักษร");
-    if (password !== confirm) return setErr("รหัสผ่านยืนยันไม่ตรงกัน");
+    // Password is optional. Only enforce length + match if user typed one.
+    if (password && password.length < 4) return setErr("รหัสผ่านต้องอย่างน้อย 4 ตัวอักษร");
+    if (password && password !== confirm) return setErr("รหัสผ่านยืนยันไม่ตรงกัน");
     setBusy(true);
     try {
       const res = await fetch("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, password })
+        body: JSON.stringify({ name, password: password || undefined })
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -232,25 +233,27 @@ function CreateRoomModal({
             />
           </label>
           <label className="modal-label">
-            รหัสผ่านสำหรับการจัดการห้องนี้
+            ตั้งรหัสผ่านสำหรับจัดการห้อง <span style={{ color: "var(--muted)" }}>(ไม่จำเป็น)</span>
             <input
               type="password"
               className="input"
-              placeholder="อย่างน้อย 4 ตัวอักษร"
+              placeholder="ปล่อยว่างถ้าไม่ต้องการรหัสผ่าน"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-          <label className="modal-label">
-            ยืนยันรหัสผ่าน
-            <input
-              type="password"
-              className="input"
-              placeholder="พิมพ์รหัสผ่านอีกครั้ง"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-            />
-          </label>
+          {password ? (
+            <label className="modal-label">
+              ยืนยันรหัสผ่าน
+              <input
+                type="password"
+                className="input"
+                placeholder="พิมพ์รหัสผ่านอีกครั้ง"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
+            </label>
+          ) : null}
           {err ? <p style={{ color: "var(--danger)", margin: 0 }}>{err}</p> : null}
           <div className="modal-actions">
             <button type="button" className="btn" onClick={onClose} disabled={busy}>ยกเลิก</button>
