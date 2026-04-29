@@ -63,9 +63,11 @@ export function Landing({ roomId, roomName }: { roomId: string; roomName: string
 
         {status === null ? (
           <div className="hero-status muted">กำลังตรวจสอบสถานะ…</div>
-        ) : status.connected && status.profile ? (
+        ) : status.connected ? (
           <div className="hero-status">
-            <span className="pill ok">✓ Connected as {status.profile.display_name}</span>
+            <span className="pill ok">
+              ✓ Connected{status.profile ? ` as ${status.profile.display_name}` : ""}
+            </span>
             <a href={`/r/${roomId}/request`} className="btn primary" style={{ marginTop: 16 }}>
               เข้าหน้าค้นหาเพลง
             </a>

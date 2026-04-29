@@ -221,19 +221,30 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
 
       <section className="admin-card">
         <h2>Spotify connection</h2>
-        {status.connected && status.profile ? (
+        {status.connected ? (
           <>
-            <p>
-              Connected as <strong>{status.profile.display_name}</strong>{" "}
-              <span className={`pill ${status.profile.product === "premium" ? "ok" : "warn"}`}>
-                {status.profile.product ?? "unknown"}
-              </span>
-            </p>
-            {status.profile.product !== "premium" ? (
-              <p style={{ color: "var(--danger)" }}>
-                Spotify Premium จำเป็นสำหรับเพิ่มเข้าคิว
+            {status.profile ? (
+              <>
+                <p>
+                  Connected as <strong>{status.profile.display_name}</strong>{" "}
+                  <span className={`pill ${status.profile.product === "premium" ? "ok" : "warn"}`}>
+                    {status.profile.product ?? "unknown"}
+                  </span>
+                </p>
+                {status.profile.product !== "premium" ? (
+                  <p style={{ color: "var(--danger)" }}>
+                    Spotify Premium จำเป็นสำหรับเพิ่มเข้าคิว
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <p>
+                <span className="pill ok">✓ Connected</span>{" "}
+                <span style={{ color: "var(--muted)", fontSize: 13 }}>
+                  (กำลังโหลดข้อมูลโปรไฟล์…)
+                </span>
               </p>
-            ) : null}
+            )}
             <div className="admin-row">
               <button className="btn danger" onClick={disconnect} disabled={busy}>
                 Disconnect Spotify
