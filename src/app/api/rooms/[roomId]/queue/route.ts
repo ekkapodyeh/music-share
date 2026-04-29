@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { spotifyApi } from "@/lib/spotify";
+import { getUserQueueUris, recordUserQueueAdd } from "@/lib/rooms";
 
 type SpotifyTrackLite = {
   id: string;
@@ -21,7 +22,7 @@ type SpotifyPlaybackState = {
   item: SpotifyTrackLite | null;
 };
 
-function trim(t: SpotifyTrackLite) {
+function trim(t: SpotifyTrackLite, source: "user" | "auto") {
   return {
     id: t.id,
     uri: t.uri,
@@ -29,15 +30,17 @@ function trim(t: SpotifyTrackLite) {
     duration_ms: t.duration_ms,
     artists: t.artists.map((a) => a.name).join(", "),
     album: t.album.name,
-    image: t.album.images[0]?.url ?? null
+    image: t.album.images[0]?.url ?? null,
+    source
   };
 }
 
 export async function GET(_req: Request, { params }: { params: { roomId: string } }) {
   const roomId = params.roomId;
-  const [queueResult, stateResult] = await Promise.all([
+  const [queueResult, stateResult, userUris] = await Promise.all([
     spotifyApi<SpotifyQueueResponse>(roomId, "/me/player/queue"),
-    spotifyApi<SpotifyPlaybackState>(roomId, "/me/player")
+    spotifyApi<SpotifyPlaybackState>(roomId, "/me/player"),
+    getUserQueueUris(roomId)
   ]);
 
   if (!queueResult.ok) {
@@ -46,12 +49,21 @@ export async function GET(_req: Request, { params }: { params: { roomId: string 
 
   const data = queueResult.data;
   const playing = stateResult.ok && stateResult.status !== 204 ? stateResult.data : null;
+  const consumed = new Set<string>();
+
+  const queue = (data?.queue ?? []).slice(0, 30).map((t) => {
+    // Match each Spotify-queued track to a stored user-add (consume on
+    // first match so duplicates don't all light up as "user").
+    const isUser = !consumed.has(t.uri) && userUris.has(t.uri);
+    if (isUser) consumed.add(t.uri);
+    return trim(t, isUser ? "user" : "auto");
+  });
 
   return NextResponse.json({
     is_playing: playing?.is_playing ?? false,
     progress_ms: playing?.progress_ms ?? 0,
-    current: data?.currently_playing ? trim(data.currently_playing) : null,
-    queue: (data?.queue ?? []).slice(0, 20).map(trim)
+    current: data?.currently_playing ? trim(data.currently_playing, "auto") : null,
+    queue
   });
 }
 
@@ -73,6 +85,9 @@ export async function POST(req: NextRequest, { params }: { params: { roomId: str
       { status: result.status }
     );
   }
+
+  // Record the URI as user-added so the GET can flag it correctly.
+  await recordUserQueueAdd(params.roomId, uri);
   return NextResponse.json({ ok: true });
 }
 

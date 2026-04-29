@@ -37,7 +37,28 @@ export function toRoomPublic(r: Room): RoomPublic {
 const ROOM_KEY = (id: string) => `room:${id}`;
 const ROOM_TOKENS_KEY = (id: string) => `room:${id}:tokens`;
 const ROOM_BLOCKLIST_KEY = (id: string) => `room:${id}:blocklist`;
+const ROOM_USER_QUEUE_KEY = (id: string) => `room:${id}:user_queue`;
 const ROOMS_INDEX = "rooms:index";
+
+const USER_QUEUE_LIMIT = 100;
+
+// Track URIs that guests have manually queued via this app — used to
+// distinguish them from songs Spotify auto-fills (e.g. recommendations
+// after a playlist ends).
+export async function recordUserQueueAdd(roomId: string, uri: string): Promise<void> {
+  if (!uri) return;
+  await kv.lpush(ROOM_USER_QUEUE_KEY(roomId), uri);
+  await kv.ltrim(ROOM_USER_QUEUE_KEY(roomId), 0, USER_QUEUE_LIMIT - 1);
+}
+
+export async function getUserQueueUris(roomId: string): Promise<Set<string>> {
+  const list = (await kv.lrange<string>(ROOM_USER_QUEUE_KEY(roomId), 0, -1)) ?? [];
+  return new Set(list);
+}
+
+export async function clearUserQueue(roomId: string): Promise<void> {
+  await kv.del(ROOM_USER_QUEUE_KEY(roomId));
+}
 
 const ID_ALPHABET = "abcdefghijkmnopqrstuvwxyz23456789"; // no 0/1/l/o to avoid confusion
 
@@ -87,6 +108,16 @@ export async function setRoomPassword(id: string, password: string): Promise<voi
   await kv.set(ROOM_KEY(id), { ...room, passwordHash: hashPassword(password) });
 }
 
+export async function updateRoomPassword(id: string, newPassword: string): Promise<void> {
+  if (!newPassword || newPassword.length < 4) {
+    throw new Error("Password must be at least 4 characters");
+  }
+  const room = await getRoom(id);
+  if (!room) throw new Error("Room not found");
+  if (!room.passwordHash) throw new Error("Security mode is off");
+  await kv.set(ROOM_KEY(id), { ...room, passwordHash: hashPassword(newPassword) });
+}
+
 export async function clearRoomPassword(id: string): Promise<void> {
   const room = await getRoom(id);
   if (!room) throw new Error("Room not found");
@@ -109,6 +140,7 @@ export async function deleteRoom(id: string): Promise<void> {
     kv.del(ROOM_KEY(id)),
     kv.del(ROOM_TOKENS_KEY(id)),
     kv.del(ROOM_BLOCKLIST_KEY(id)),
+    kv.del(ROOM_USER_QUEUE_KEY(id)),
     kv.srem(ROOMS_INDEX, id)
   ]);
 }

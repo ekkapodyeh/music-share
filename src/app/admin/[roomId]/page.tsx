@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Status = {
   configured: boolean;
@@ -21,6 +21,10 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
   const [needsLogin, setNeedsLogin] = useState(false);
   const [password, setPassword] = useState("");
   const [loginErr, setLoginErr] = useState<string | null>(null);
+  // Skip the cookie auto-clear when going through Spotify OAuth so the
+  // round-trip /admin/[id] -> Spotify -> /api/auth/callback -> /admin/[id]
+  // keeps the room cookie alive.
+  const skipCleanupRef = useRef(false);
 
   async function refresh() {
     const res = await fetch(`/api/rooms/${roomId}/auth/status`, { cache: "no-store" });
@@ -36,6 +40,29 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
     setStatus(j);
     setNeedsLogin(j.room.hasPassword && !j.isAdmin);
   }
+
+  // Auto-clear the room admin cookie when leaving /admin/[id] so the
+  // ManageRoomModal asks for the password again on every "จัดการ" click
+  // (only fires when room.hasPassword — see effect below).
+  useEffect(() => {
+    if (!status?.room.hasPassword) return;
+    function clearRoomCookie() {
+      if (skipCleanupRef.current) return;
+      try {
+        fetch(`/api/rooms/${roomId}/security`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "logout" }),
+          keepalive: true
+        }).catch(() => {});
+      } catch {}
+    }
+    window.addEventListener("pagehide", clearRoomCookie);
+    return () => {
+      window.removeEventListener("pagehide", clearRoomCookie);
+      clearRoomCookie();
+    };
+  }, [roomId, status?.room.hasPassword]);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -85,6 +112,7 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
   }
 
   function connect() {
+    skipCleanupRef.current = true;
     window.location.href = `/api/rooms/${roomId}/auth/login`;
   }
 
@@ -268,11 +296,39 @@ function SecuritySection({
   onChange: () => Promise<void> | void;
 }) {
   const [showEnable, setShowEnable] = useState(false);
+  const [showChange, setShowChange] = useState(false);
   const [pwd, setPwd] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+
+  async function changePwd(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    if (pwd.length < 4) { setErr("รหัสผ่านต้องอย่างน้อย 4 ตัวอักษร"); return; }
+    if (pwd !== confirm) { setErr("รหัสผ่านยืนยันไม่ตรงกัน"); return; }
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/rooms/${roomId}/security`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "change", newPassword: pwd })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setErr(j.error ?? "Failed");
+        return;
+      }
+      setPwd("");
+      setConfirm("");
+      setShowChange(false);
+      setMsg("เปลี่ยนรหัสผ่านแล้ว ✓");
+      setTimeout(() => setMsg(null), 3000);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function enable(e: React.FormEvent) {
     e.preventDefault();
@@ -335,9 +391,47 @@ function SecuritySection({
             </span>
           </p>
           <p>การเข้าหน้าจัดการห้องนี้ต้องใส่รหัสผ่าน</p>
-          <button className="btn danger" onClick={disable} disabled={busy}>
-            ปิดโหมดรักษาความปลอดภัย
-          </button>
+          {!showChange ? (
+            <div className="admin-row">
+              <button className="btn" onClick={() => setShowChange(true)} disabled={busy}>
+                🔑 แก้ไขรหัสผ่าน
+              </button>
+              <button className="btn danger" onClick={disable} disabled={busy}>
+                ปิดโหมดรักษาความปลอดภัย
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={changePwd} style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }}>
+              <input
+                type="password"
+                className="input"
+                placeholder="รหัสผ่านใหม่ (อย่างน้อย 4 ตัวอักษร)"
+                value={pwd}
+                onChange={(e) => setPwd(e.target.value)}
+                autoFocus
+              />
+              <input
+                type="password"
+                className="input"
+                placeholder="ยืนยันรหัสผ่านใหม่"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
+              <div className="admin-row">
+                <button className="btn primary" disabled={busy}>
+                  {busy ? "บันทึก…" : "บันทึกรหัสผ่านใหม่"}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => { setShowChange(false); setPwd(""); setConfirm(""); setErr(null); }}
+                  disabled={busy}
+                >
+                  ยกเลิก
+                </button>
+              </div>
+            </form>
+          )}
         </>
       ) : (
         <>

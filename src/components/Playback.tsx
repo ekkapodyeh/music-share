@@ -10,6 +10,7 @@ export type PlaybackTrack = {
   album: string;
   image: string | null;
   duration_ms: number;
+  source?: "user" | "auto";
 };
 
 export type PlaybackState = {
@@ -116,8 +117,41 @@ export function NowPlayingCard({ state }: { state: PlaybackState | null }) {
   );
 }
 
+function QueueGroup({ tracks, label, icon }: { tracks: PlaybackTrack[]; label: string; icon: string }) {
+  if (tracks.length === 0) return null;
+  return (
+    <div className="queue-group">
+      <div className="queue-group-header">
+        <span className="queue-group-icon" aria-hidden>{icon}</span>
+        <span className="queue-group-label">{label}</span>
+        <span className="queue-count">{tracks.length}</span>
+      </div>
+      <ol className="queue-list">
+        {tracks.map((t, idx) => (
+          <li className="queue-item" key={`${t.id}-${idx}`}>
+            <span className="queue-pos">{idx + 1}</span>
+            {t.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={t.image} alt="" />
+            ) : (
+              <div style={{ width: 40, height: 40, background: "#222", borderRadius: 4 }} />
+            )}
+            <div className="meta">
+              <div className="title">{t.name}</div>
+              <div className="sub">{t.artists}</div>
+            </div>
+            <span className="duration">{fmtTime(t.duration_ms)}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 export function QueueList({ state }: { state: PlaybackState | null }) {
   if (!state) return null;
+  const userQueue = state.queue.filter((t) => t.source === "user");
+  const autoQueue = state.queue.filter((t) => t.source !== "user");
   if (state.queue.length === 0) {
     return (
       <section className="queue">
@@ -137,24 +171,8 @@ export function QueueList({ state }: { state: PlaybackState | null }) {
         <h2>คิวเพลง</h2>
         <span className="queue-count">{state.queue.length}</span>
       </div>
-      <ol className="queue-list">
-        {state.queue.map((t, idx) => (
-          <li className="queue-item" key={`${t.id}-${idx}`}>
-            <span className="queue-pos">{idx + 1}</span>
-            {t.image ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={t.image} alt="" />
-            ) : (
-              <div style={{ width: 40, height: 40, background: "#222", borderRadius: 4 }} />
-            )}
-            <div className="meta">
-              <div className="title">{t.name}</div>
-              <div className="sub">{t.artists}</div>
-            </div>
-            <span className="duration">{fmtTime(t.duration_ms)}</span>
-          </li>
-        ))}
-      </ol>
+      <QueueGroup tracks={userQueue} label="แขกขอเข้า" icon="🙋" />
+      <QueueGroup tracks={autoQueue} label="ระบบ Spotify จัดให้" icon="🎵" />
     </section>
   );
 }
