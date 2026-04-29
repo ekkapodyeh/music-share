@@ -121,7 +121,14 @@ export async function GET(_req: Request, { params }: { params: { roomId: string 
     is_playing: playing?.is_playing ?? false,
     progress_ms: playing?.progress_ms ?? 0,
     current: data?.currently_playing ? trim(data.currently_playing, "manual") : null,
-    queue
+    queue,
+    debug: {
+      contextUri: playing?.context?.uri ?? null,
+      contextType: playing?.context?.type ?? null,
+      currentUri: playing?.item?.uri ?? null,
+      autoSetSize: autoUriSet.size,
+      userQueueSize: userUris.size
+    }
   });
 }
 
