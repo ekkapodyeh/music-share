@@ -101,7 +101,6 @@ export function SearchPanel({ searchUrl, recentUrl, onAdd, pendingId, redirectOn
       try {
         const res = await fetch(searchUrl(debounced), { signal: ac.signal });
         if (!res.ok) {
-          if (res.status === 401) { window.location.href = redirectOn401; return; }
           const j = await res.json().catch(() => ({}));
           if (!cancelled) setError(j.error ?? `Search failed (${res.status})`);
           if (!cancelled) setItems([]);

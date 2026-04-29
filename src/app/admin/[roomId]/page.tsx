@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 type Status = {
   configured: boolean;
   connected: boolean;
+  isAdmin: boolean;
   profile?: { id: string; display_name: string; product: string | null } | null;
-  room: { id: string; name: string };
+  room: { id: string; name: string; hasPassword: boolean };
   error?: string;
 };
 
@@ -17,6 +18,9 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [password, setPassword] = useState("");
+  const [loginErr, setLoginErr] = useState<string | null>(null);
 
   async function refresh() {
     const res = await fetch(`/api/rooms/${roomId}/auth/status`, { cache: "no-store" });
@@ -28,7 +32,9 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
       setError("ไม่สามารถโหลดข้อมูลห้องได้");
       return;
     }
-    setStatus(await res.json());
+    const j = (await res.json()) as Status;
+    setStatus(j);
+    setNeedsLogin(j.room.hasPassword && !j.isAdmin);
   }
 
   useEffect(() => {
@@ -40,9 +46,11 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
       setError(
         err === "missing_spotify_credentials"
           ? "ยังไม่ได้ตั้งค่า SPOTIFY_CLIENT_ID/SECRET ใน Vercel env"
-          : err === "state_mismatch"
-            ? "OAuth state ไม่ตรง ลองใหม่อีกครั้ง"
-            : `Error: ${err}`
+          : err === "password_required"
+            ? "ต้องใส่รหัสผ่านห้องก่อน"
+            : err === "state_mismatch"
+              ? "OAuth state ไม่ตรง ลองใหม่อีกครั้ง"
+              : `Error: ${err}`
       );
     }
     if (connected || err) {
@@ -53,6 +61,28 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
     refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId]);
+
+  async function login(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setLoginErr(null);
+    try {
+      const r = await fetch(`/api/rooms/${roomId}/security`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "login", password })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setLoginErr(j.error ?? "Wrong password");
+        return;
+      }
+      setPassword("");
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function connect() {
     window.location.href = `/api/rooms/${roomId}/auth/login`;
@@ -93,6 +123,36 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
 
   if (!status) {
     return <div className="container"><div className="empty">{error ?? "Loading…"}</div></div>;
+  }
+
+  if (needsLogin) {
+    return (
+      <div className="container">
+        <header className="topbar">
+          <div className="brand"><span className="brand-dot" /><span>{status.room.name}</span></div>
+          <a href="/admin" className="pill">← Dashboard</a>
+        </header>
+        <section className="admin-card">
+          <h2>🔒 ใส่รหัสผ่านห้องนี้</h2>
+          <p>ห้อง <strong>{status.room.name}</strong> เปิดโหมดรักษาความปลอดภัยอยู่ — ใส่รหัสผ่านเพื่อเข้าจัดการ</p>
+          <form className="admin-row" onSubmit={login} style={{ marginTop: 12 }}>
+            <input
+              type="password"
+              className="input"
+              placeholder="รหัสผ่านห้อง"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoFocus
+              style={{ flex: 1, minWidth: 200 }}
+            />
+            <button className="btn primary" disabled={busy || !password}>
+              {busy ? "…" : "เข้าจัดการ"}
+            </button>
+          </form>
+          {loginErr ? <p style={{ color: "var(--danger)", marginTop: 8 }}>{loginErr}</p> : null}
+        </section>
+      </div>
+    );
   }
 
   return (
@@ -161,6 +221,12 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
 
       <BlocklistSection roomId={roomId} />
 
+      <SecuritySection
+        roomId={roomId}
+        hasPassword={status.room.hasPassword}
+        onChange={refresh}
+      />
+
       <section className="admin-card">
         <h2 style={{ color: "var(--danger)" }}>⚠️ Danger zone</h2>
         <p>ลบห้องนี้พร้อม token, blocklist และข้อมูลทั้งหมด — ไม่สามารถกู้คืนได้</p>
@@ -172,6 +238,138 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
       {message ? <div className="toast success">{message}</div> : null}
       {error ? <div className="toast error">{error}</div> : null}
     </div>
+  );
+}
+
+function SecuritySection({
+  roomId,
+  hasPassword,
+  onChange
+}: {
+  roomId: string;
+  hasPassword: boolean;
+  onChange: () => Promise<void> | void;
+}) {
+  const [showEnable, setShowEnable] = useState(false);
+  const [pwd, setPwd] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function enable(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    if (pwd.length < 4) { setErr("รหัสผ่านต้องอย่างน้อย 4 ตัวอักษร"); return; }
+    if (pwd !== confirm) { setErr("รหัสผ่านยืนยันไม่ตรงกัน"); return; }
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/rooms/${roomId}/security`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "enable", password: pwd })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setErr(j.error ?? "Failed");
+        return;
+      }
+      setPwd("");
+      setConfirm("");
+      setShowEnable(false);
+      setMsg("เปิดโหมดรักษาความปลอดภัยแล้ว ✓");
+      setTimeout(() => setMsg(null), 3000);
+      await onChange();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disable() {
+    if (!window.confirm("ปิดโหมดรักษาความปลอดภัย? ครั้งหน้าใครก็ตามจะเข้าหน้าจัดการห้องนี้ได้ทันที")) return;
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/rooms/${roomId}/security`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "disable" })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setErr(j.error ?? "Failed");
+        return;
+      }
+      setMsg("ปิดโหมดรักษาความปลอดภัยแล้ว ✓");
+      setTimeout(() => setMsg(null), 3000);
+      await onChange();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="admin-card">
+      <h2>🔐 ความปลอดภัย</h2>
+      {hasPassword ? (
+        <>
+          <p>
+            <span className="pill ok" style={{ display: "inline-flex" }}>
+              🔒 เปิดโหมดรักษาความปลอดภัย
+            </span>
+          </p>
+          <p>การเข้าหน้าจัดการห้องนี้ต้องใส่รหัสผ่าน</p>
+          <button className="btn danger" onClick={disable} disabled={busy}>
+            ปิดโหมดรักษาความปลอดภัย
+          </button>
+        </>
+      ) : (
+        <>
+          <p>
+            <span className="pill warn" style={{ display: "inline-flex" }}>
+              🔓 ยังไม่ได้เปิดโหมด — ใครก็เข้าจัดการห้องได้
+            </span>
+          </p>
+          {!showEnable ? (
+            <button className="btn primary" onClick={() => setShowEnable(true)} disabled={busy}>
+              เปิดโหมดรักษาความปลอดภัย
+            </button>
+          ) : (
+            <form onSubmit={enable} style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }}>
+              <input
+                type="password"
+                className="input"
+                placeholder="ตั้งรหัสผ่าน (อย่างน้อย 4 ตัวอักษร)"
+                value={pwd}
+                onChange={(e) => setPwd(e.target.value)}
+                autoFocus
+              />
+              <input
+                type="password"
+                className="input"
+                placeholder="ยืนยันรหัสผ่าน"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
+              <div className="admin-row">
+                <button className="btn primary" disabled={busy}>
+                  {busy ? "กำลังเปิด…" : "บันทึกและเปิดโหมด"}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => { setShowEnable(false); setPwd(""); setConfirm(""); setErr(null); }}
+                  disabled={busy}
+                >
+                  ยกเลิก
+                </button>
+              </div>
+            </form>
+          )}
+        </>
+      )}
+      {err ? <p style={{ color: "var(--danger)", marginTop: 8 }}>{err}</p> : null}
+      {msg ? <p className="pill ok" style={{ display: "inline-flex", marginTop: 8 }}>{msg}</p> : null}
+    </section>
   );
 }
 
@@ -231,8 +429,7 @@ function BlocklistSection({ roomId }: { roomId: string }) {
     <section className="admin-card">
       <h2>🛡️ ศิลปินคุ้มครอง <span className="queue-count">{artists.length}</span></h2>
       <p>
-        เมื่อเพลงของศิลปินในรายการนี้กำลังเล่น <strong>ปุ่ม Next / Previous / Pause / Play จะถูกซ่อนทั้งหมด</strong> —
-        ทั้ง UI และ server side ป้องกัน (เทียบชื่อแบบไม่สนตัวพิมพ์ใหญ่/เล็ก)
+        เมื่อเพลงของศิลปินในรายการนี้กำลังเล่น <strong>ปุ่ม Next / Previous / Pause / Play จะถูกซ่อนทั้งหมด</strong>
       </p>
       <form className="admin-row" onSubmit={add}>
         <input

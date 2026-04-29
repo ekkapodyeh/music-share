@@ -36,7 +36,6 @@ export function RequestUI({ roomId, roomName }: { roomId: string; roomName: stri
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (res.status === 401) { window.location.href = gateUrl; return; }
         showToast({ kind: "error", text: json.error ?? `Failed (${res.status})` });
         return;
       }

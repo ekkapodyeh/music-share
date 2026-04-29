@@ -1,5 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { addBlockedArtist, getBlockedArtists, removeBlockedArtist } from "@/lib/rooms";
+import {
+  addBlockedArtist,
+  getBlockedArtists,
+  getRoom,
+  removeBlockedArtist
+} from "@/lib/rooms";
+import { isRoomAdmin } from "@/lib/session";
+
+async function requireAdmin(roomId: string): Promise<NextResponse | null> {
+  const room = await getRoom(roomId);
+  if (!room) return NextResponse.json({ error: "Room not found" }, { status: 404 });
+  if (room.passwordHash && !isRoomAdmin(roomId)) {
+    return NextResponse.json({ error: "Not authorized" }, { status: 401 });
+  }
+  return null;
+}
 
 export async function GET(_req: Request, { params }: { params: { roomId: string } }) {
   const artists = await getBlockedArtists(params.roomId);
@@ -7,6 +22,8 @@ export async function GET(_req: Request, { params }: { params: { roomId: string 
 }
 
 export async function POST(req: NextRequest, { params }: { params: { roomId: string } }) {
+  const blocked = await requireAdmin(params.roomId);
+  if (blocked) return blocked;
   const body = (await req.json().catch(() => null)) as { artist?: unknown } | null;
   const artist = typeof body?.artist === "string" ? body.artist : "";
   try {
@@ -21,6 +38,8 @@ export async function POST(req: NextRequest, { params }: { params: { roomId: str
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: { roomId: string } }) {
+  const blocked = await requireAdmin(params.roomId);
+  if (blocked) return blocked;
   const url = new URL(req.url);
   const artist = url.searchParams.get("artist") ?? "";
   await removeBlockedArtist(params.roomId, artist);

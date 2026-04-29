@@ -19,9 +19,8 @@ export function Landing({ roomId, roomName }: { roomId: string; roomName: string
       if (!res.ok) return;
       const json = (await res.json()) as Status;
       setStatus(json);
-      if (json.connected && json.profile) {
-        window.location.href = `/r/${roomId}/request`;
-      }
+      // No auto-redirect — user clicks "เข้าหน้าค้นหาเพลง" button to go.
+      // Avoids redirect loops if /api/queue happens to 401 momentarily.
     } catch {}
   }
 

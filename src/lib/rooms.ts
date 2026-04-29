@@ -1,6 +1,11 @@
 import { kv } from "@vercel/kv";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { StoredTokens } from "./tokenStore";
+
+function hashPassword(password: string): string {
+  const salt = process.env.SESSION_SECRET ?? "dev_secret_replace_me";
+  return createHmac("sha256", salt).update(password).digest("hex");
+}
 
 export function isKvConfigured(): boolean {
   return Boolean(
@@ -13,12 +18,20 @@ export type Room = {
   id: string;
   name: string;
   createdAt: number;
+  passwordHash?: string;
 };
 
-export type RoomPublic = Room;
+export type RoomPublic = Omit<Room, "passwordHash"> & {
+  hasPassword: boolean;
+};
 
 export function toRoomPublic(r: Room): RoomPublic {
-  return { id: r.id, name: r.name, createdAt: r.createdAt };
+  return {
+    id: r.id,
+    name: r.name,
+    createdAt: r.createdAt,
+    hasPassword: !!r.passwordHash
+  };
 }
 
 const ROOM_KEY = (id: string) => `room:${id}`;
@@ -63,6 +76,32 @@ export async function createRoom(name: string): Promise<Room> {
   const room: Room = { id, name: trimmed, createdAt: Date.now() };
   await Promise.all([kv.set(ROOM_KEY(id), room), kv.sadd(ROOMS_INDEX, id)]);
   return room;
+}
+
+export async function setRoomPassword(id: string, password: string): Promise<void> {
+  if (!password || password.length < 4) {
+    throw new Error("Password must be at least 4 characters");
+  }
+  const room = await getRoom(id);
+  if (!room) throw new Error("Room not found");
+  await kv.set(ROOM_KEY(id), { ...room, passwordHash: hashPassword(password) });
+}
+
+export async function clearRoomPassword(id: string): Promise<void> {
+  const room = await getRoom(id);
+  if (!room) throw new Error("Room not found");
+  const { passwordHash: _ignored, ...rest } = room;
+  void _ignored;
+  await kv.set(ROOM_KEY(id), rest);
+}
+
+export async function verifyRoomPassword(id: string, password: string): Promise<boolean> {
+  const room = await getRoom(id);
+  if (!room) return false;
+  if (!room.passwordHash) return true; // security mode off — open access
+  const a = Buffer.from(hashPassword(password));
+  const b = Buffer.from(room.passwordHash);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 export async function deleteRoom(id: string): Promise<void> {

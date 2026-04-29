@@ -21,7 +21,8 @@ export type PlaybackState = {
 
 type PlaybackResponse = PlaybackState | { error: string };
 
-export function usePlayback(queueUrl: string, redirectOn401: string, intervalMs = 6000): PlaybackState | null {
+export function usePlayback(queueUrl: string, _redirectOn401: string, intervalMs = 6000): PlaybackState | null {
+  void _redirectOn401; // kept for API compatibility — no longer used
   const [state, setState] = useState<PlaybackState | null>(null);
   const aborter = useRef<AbortController | null>(null);
 
@@ -34,10 +35,10 @@ export function usePlayback(queueUrl: string, redirectOn401: string, intervalMs 
       try {
         const res = await fetch(queueUrl, { cache: "no-store", signal: ac.signal });
         if (!res.ok) {
-          if (res.status === 401 && !cancelled) {
-            window.location.href = redirectOn401;
-            return;
-          }
+          // 401 (room disconnected) and other errors are surfaced as a
+          // null state — host should reconnect Spotify on /admin/[id].
+          // We deliberately do NOT redirect to avoid bouncing between
+          // pages when the token briefly expires.
           return;
         }
         const json = (await res.json()) as PlaybackResponse;
@@ -60,7 +61,7 @@ export function usePlayback(queueUrl: string, redirectOn401: string, intervalMs 
       aborter.current?.abort();
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [queueUrl, redirectOn401, intervalMs]);
+  }, [queueUrl, intervalMs]);
 
   return state;
 }
