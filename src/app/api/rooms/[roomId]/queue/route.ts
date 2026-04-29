@@ -54,18 +54,35 @@ async function fetchContextTrackUris(
   if (!id) return [];
 
   if (type === "playlist") {
-    const r = await spotifyApi<PlaylistTracksResponse>(
-      roomId,
-      `/playlists/${id}/tracks?fields=items(track(uri))&limit=100`
-    );
-    if (!r.ok) return [];
-    return r.data.items.map((i) => i.track?.uri).filter((u): u is string => !!u);
+    // Pull up to 200 tracks across two pages (covers most playlists).
+    const uris: string[] = [];
+    for (let offset = 0; offset < 200; offset += 100) {
+      const r = await spotifyApi<PlaylistTracksResponse>(
+        roomId,
+        `/playlists/${id}/tracks?fields=items(track(uri)),next&limit=100&offset=${offset}`
+      );
+      if (!r.ok) break;
+      r.data.items.forEach((i) => {
+        const u = i.track?.uri;
+        if (u) uris.push(u);
+      });
+      if (!r.data.next) break;
+    }
+    return uris;
   }
 
   if (type === "album") {
-    const r = await spotifyApi<AlbumTracksResponse>(roomId, `/albums/${id}/tracks?limit=50`);
-    if (!r.ok) return [];
-    return r.data.items.map((i) => i.uri).filter((u): u is string => !!u);
+    const uris: string[] = [];
+    for (let offset = 0; offset < 100; offset += 50) {
+      const r = await spotifyApi<AlbumTracksResponse>(
+        roomId,
+        `/albums/${id}/tracks?limit=50&offset=${offset}`
+      );
+      if (!r.ok) break;
+      r.data.items.forEach((i) => i.uri && uris.push(i.uri));
+      if (!r.data.next) break;
+    }
+    return uris;
   }
 
   // artist / show / episode contexts: skip — Spotify auto-fill there is
@@ -88,15 +105,14 @@ export async function GET(_req: Request, { params }: { params: { roomId: string 
   const data = queueResult.data;
   const playing = stateResult.ok && stateResult.status !== 204 ? stateResult.data : null;
 
-  // Build set of "auto-fill" URIs: tracks after the currently playing one
-  // in the active playlist/album context.
+  // Build set of "auto-fill" URIs: any track present in the active
+  // playlist/album context. We don't restrict to "after current" because
+  // Spotify shuffles / repeats / fetches tracks out of order during
+  // auto-fill, so position-based filtering misses too many.
   const autoUriSet = new Set<string>();
-  if (playing?.context && playing.item?.uri) {
+  if (playing?.context) {
     const ctxTracks = await fetchContextTrackUris(roomId, playing.context);
-    if (ctxTracks.length > 0) {
-      const idx = ctxTracks.indexOf(playing.item.uri);
-      if (idx >= 0) ctxTracks.slice(idx + 1).forEach((u) => autoUriSet.add(u));
-    }
+    ctxTracks.forEach((u) => autoUriSet.add(u));
   }
 
   const consumedUserWeb = new Set<string>();
