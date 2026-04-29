@@ -42,4 +42,37 @@ export function isRoomAdmin(roomId: string): boolean {
   return Date.now() - issuedMs < ROOM_ADMIN_TTL_SECONDS * 1000;
 }
 
+// ── Super admin (global) ─────────────────────────────────────────────
+const SUPER_ADMIN_COOKIE = "sr_super_admin";
+const SUPER_ADMIN_TTL_SECONDS = 7 * ONE_DAY;
+
+export function setSuperAdminCookie() {
+  const issued = Date.now().toString();
+  const sig = createHmac("sha256", secret()).update(`super.${issued}`).digest("hex");
+  cookies().set(SUPER_ADMIN_COOKIE, `${issued}.${sig}`, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: SUPER_ADMIN_TTL_SECONDS
+  });
+}
+
+export function clearSuperAdminCookie() {
+  cookies().delete(SUPER_ADMIN_COOKIE);
+}
+
+export function isSuperAdmin(): boolean {
+  const raw = cookies().get(SUPER_ADMIN_COOKIE)?.value;
+  if (!raw) return false;
+  const [issued, sig] = raw.split(".");
+  if (!issued || !sig) return false;
+  const expected = createHmac("sha256", secret()).update(`super.${issued}`).digest("hex");
+  if (sig.length !== expected.length) return false;
+  if (!timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(expected, "hex"))) return false;
+  const issuedMs = Number(issued);
+  if (!Number.isFinite(issuedMs)) return false;
+  return Date.now() - issuedMs < SUPER_ADMIN_TTL_SECONDS * 1000;
+}
+
 export const OAUTH_STATE_COOKIE = "sr_oauth_state";

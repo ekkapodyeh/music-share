@@ -10,6 +10,8 @@ type RoomRow = {
   connected: boolean;
 };
 
+type AdminStatus = { admin: boolean; configured: boolean };
+
 export default function AdminDashboard() {
   const [loaded, setLoaded] = useState(false);
   const [rooms, setRooms] = useState<RoomRow[]>([]);
@@ -18,6 +20,8 @@ export default function AdminDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [manageRoom, setManageRoom] = useState<RoomRow | null>(null);
+  const [adminStatus, setAdminStatus] = useState<AdminStatus | null>(null);
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
 
   async function loadRooms() {
     try {
@@ -41,7 +45,17 @@ export default function AdminDashboard() {
     }
   }
 
-  useEffect(() => { loadRooms(); }, []);
+  async function loadAdminStatus() {
+    try {
+      const r = await fetch("/api/admin/status", { cache: "no-store" });
+      if (r.ok) setAdminStatus(await r.json());
+    } catch {}
+  }
+
+  useEffect(() => {
+    loadRooms();
+    loadAdminStatus();
+  }, []);
 
   async function createRoom(e: React.FormEvent) {
     e.preventDefault();
@@ -69,16 +83,48 @@ export default function AdminDashboard() {
   }
 
   function handleManage(r: RoomRow) {
-    if (r.hasPassword) {
+    if (r.hasPassword && !adminStatus?.admin) {
       setManageRoom(r);
     } else {
       window.location.href = `/admin/${r.id}`;
     }
   }
 
+  async function deleteRoomAdmin(r: RoomRow) {
+    if (!window.confirm(`ลบห้อง "${r.name}" ถาวร? ข้อมูล + token Spotify จะหายทั้งหมด`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/rooms/${r.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        setError(j.error ?? "ลบไม่สำเร็จ");
+        return;
+      }
+      setMessage(`ลบห้อง "${r.name}" แล้ว`);
+      setTimeout(() => setMessage(null), 3000);
+      await loadRooms();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function adminLogout() {
+    setBusy(true);
+    try {
+      await fetch("/api/admin/logout", { method: "POST" });
+      await loadAdminStatus();
+      setMessage("ออกจากโหมดแอดมินแล้ว");
+      setTimeout(() => setMessage(null), 3000);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!loaded) {
     return <div className="container"><div className="empty">Loading…</div></div>;
   }
+
+  const isAdminMode = !!adminStatus?.admin;
 
   return (
     <div className="container">
@@ -90,7 +136,25 @@ export default function AdminDashboard() {
             <span className="brand-sub">Admin Dashboard</span>
           </div>
         </div>
+        {isAdminMode ? (
+          <div className="admin-row">
+            <span className="pill ok">🔓 โหมดแอดมิน</span>
+            <button className="btn" onClick={adminLogout} disabled={busy}>ออก</button>
+          </div>
+        ) : (
+          <button className="btn" onClick={() => setShowAdminLogin(true)}>🔐 Admin</button>
+        )}
       </header>
+
+      {isAdminMode ? (
+        <section className="admin-card warn-card">
+          <h2>🔧 เมนูแอดมิน</h2>
+          <p>
+            คุณกำลังอยู่ในโหมดแอดมินสูงสุด — สามารถลบห้องไหนก็ได้แม้จะมีรหัสผ่าน
+            (ปุ่มลบจะเพิ่มขึ้นในรายการห้องด้านล่าง)
+          </p>
+        </section>
+      ) : null}
 
       <section className="admin-card">
         <h2>สร้างห้องใหม่</h2>
@@ -133,6 +197,11 @@ export default function AdminDashboard() {
                 </span>
                 <button className="btn" onClick={() => handleManage(r)}>จัดการ</button>
                 <a className="btn" href={`/r/${r.id}`} target="_blank" rel="noreferrer">เปิดห้อง ↗</a>
+                {isAdminMode ? (
+                  <button className="btn danger" onClick={() => deleteRoomAdmin(r)} disabled={busy}>
+                    ลบ
+                  </button>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -143,8 +212,82 @@ export default function AdminDashboard() {
         <ManageRoomModal room={manageRoom} onClose={() => setManageRoom(null)} />
       ) : null}
 
+      {showAdminLogin ? (
+        <AdminLoginModal
+          onClose={() => setShowAdminLogin(false)}
+          onSuccess={async () => {
+            setShowAdminLogin(false);
+            setMessage("เข้าโหมดแอดมินแล้ว ✓");
+            setTimeout(() => setMessage(null), 3000);
+            await loadAdminStatus();
+          }}
+        />
+      ) : null}
+
       {error ? <div className="toast error">{error}</div> : null}
       {message ? <div className="toast success">{message}</div> : null}
+    </div>
+  );
+}
+
+function AdminLoginModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setErr(j.error ?? "Wrong password");
+        return;
+      }
+      onSuccess();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <h2>🔐 เข้าโหมดแอดมิน</h2>
+          <button className="btn-mini" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        <form onSubmit={submit} className="modal-body">
+          <p style={{ color: "var(--muted)", margin: 0, fontSize: 14 }}>
+            ใส่ <code>ADMIN_PASSWORD</code> เพื่อปลดล็อกเมนูจัดการห้องทั้งหมด
+            (ลบห้องที่มีรหัสผ่านได้)
+          </p>
+          <label className="modal-label">
+            รหัสผ่านแอดมิน
+            <input
+              type="password"
+              className="input"
+              placeholder="ADMIN_PASSWORD"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoFocus
+            />
+          </label>
+          {err ? <p style={{ color: "var(--danger)", margin: 0 }}>{err}</p> : null}
+          <div className="modal-actions">
+            <button type="button" className="btn" onClick={onClose} disabled={busy}>ยกเลิก</button>
+            <button type="submit" className="btn primary" disabled={busy || !password}>
+              {busy ? "…" : "เข้าโหมดแอดมิน"}
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
