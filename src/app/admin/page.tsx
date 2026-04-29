@@ -196,7 +196,9 @@ export default function AdminDashboard() {
                   {r.connected ? "✓ Connected" : "Not connected"}
                 </span>
                 <button className="btn" onClick={() => handleManage(r)}>จัดการ</button>
-                <a className="btn" href={`/r/${r.id}`} target="_blank" rel="noreferrer">เปิดห้อง ↗</a>
+                <a className="btn" href={`/r/${r.id}/request`} target="_blank" rel="noreferrer">
+                  เข้าห้องฟังเพลง ↗
+                </a>
                 {isAdminMode ? (
                   <button className="btn danger" onClick={() => deleteRoomAdmin(r)} disabled={busy}>
                     ลบ
