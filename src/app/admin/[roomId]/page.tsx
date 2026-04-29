@@ -111,7 +111,15 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
   if (notFound) {
     return (
       <div className="container">
-        <header className="topbar"><div className="brand"><span className="brand-dot" /><span>Not found</span></div></header>
+        <header className="topbar">
+          <div className="brand">
+            <span className="brand-dot" />
+            <div className="brand-text">
+              <span className="brand-name"><span className="brand-name-accent">Spot</span>deeploy</span>
+              <span className="brand-sub">Not found</span>
+            </div>
+          </div>
+        </header>
         <section className="admin-card">
           <h2>ไม่พบห้องนี้</h2>
           <p>ห้อง <code>{roomId}</code> ไม่มีอยู่ในระบบ</p>
@@ -129,7 +137,13 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
     return (
       <div className="container">
         <header className="topbar">
-          <div className="brand"><span className="brand-dot" /><span>{status.room.name}</span></div>
+          <div className="brand">
+            <span className="brand-dot" />
+            <div className="brand-text">
+              <span className="brand-name"><span className="brand-name-accent">Spot</span>deeploy</span>
+              <span className="brand-sub">{status.room.name}</span>
+            </div>
+          </div>
           <a href="/admin" className="pill">← Dashboard</a>
         </header>
         <section className="admin-card">
@@ -160,7 +174,10 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
       <header className="topbar">
         <div className="brand">
           <span className="brand-dot" />
-          <span>{status.room.name}</span>
+          <div className="brand-text">
+            <span className="brand-name"><span className="brand-name-accent">Spot</span>deeploy</span>
+            <span className="brand-sub">{status.room.name}</span>
+          </div>
         </div>
         <a href="/admin" className="pill">← Dashboard</a>
       </header>

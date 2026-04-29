@@ -41,7 +41,10 @@ export function Landing({ roomId, roomName }: { roomId: string; roomName: string
       <header className="topbar">
         <div className="brand">
           <span className="brand-dot" />
-          <span>{roomName}</span>
+          <div className="brand-text">
+            <span className="brand-name"><span className="brand-name-accent">Spot</span>deeploy</span>
+            <span className="brand-sub">{roomName}</span>
+          </div>
         </div>
         <a href="/admin" className="pill">Admin</a>
       </header>

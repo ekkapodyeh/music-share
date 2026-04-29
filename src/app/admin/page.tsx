@@ -73,7 +73,13 @@ export default function AdminDashboard() {
   return (
     <div className="container">
       <header className="topbar">
-        <div className="brand"><span className="brand-dot" /><span>Admin Dashboard</span></div>
+        <div className="brand">
+          <span className="brand-dot" />
+          <div className="brand-text">
+            <span className="brand-name"><span className="brand-name-accent">Spot</span>deeploy</span>
+            <span className="brand-sub">Admin Dashboard</span>
+          </div>
+        </div>
       </header>
 
       <section className="admin-card">

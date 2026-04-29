@@ -57,7 +57,10 @@ export function RequestUI({ roomId, roomName }: { roomId: string; roomName: stri
       <header className="topbar">
         <div className="brand">
           <span className="brand-dot" />
-          <span>{roomName}</span>
+          <div className="brand-text">
+            <span className="brand-name"><span className="brand-name-accent">Spot</span>deeploy</span>
+            <span className="brand-sub">{roomName}</span>
+          </div>
         </div>
         <a href="/admin" className="pill">Admin</a>
       </header>
@@ -85,7 +88,7 @@ export function RequestUI({ roomId, roomName }: { roomId: string; roomName: stri
 
       {toast ? <div className={`toast ${toast.kind}`}>{toast.text}</div> : null}
 
-      <footer className="app-footer">Powered by Spotify · Room {roomId}</footer>
+      <footer className="app-footer">Spotdeeploy · Powered by Spotify · Room {roomId}</footer>
     </div>
   );
 }
