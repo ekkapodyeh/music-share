@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { isRoomAdmin } from "@/lib/session";
 import { deleteRoom, getRoom, toRoomPublic } from "@/lib/rooms";
 
 export async function GET(_req: Request, { params }: { params: { roomId: string } }) {
@@ -9,9 +8,6 @@ export async function GET(_req: Request, { params }: { params: { roomId: string 
 }
 
 export async function DELETE(_req: Request, { params }: { params: { roomId: string } }) {
-  if (!isRoomAdmin(params.roomId)) {
-    return NextResponse.json({ error: "Wrong room password" }, { status: 401 });
-  }
   await deleteRoom(params.roomId);
   return NextResponse.json({ ok: true });
 }

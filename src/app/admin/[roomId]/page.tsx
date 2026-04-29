@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 type Status = {
-  admin: boolean;
   configured: boolean;
   connected: boolean;
   profile?: { id: string; display_name: string; product: string | null } | null;
-  room: { id: string; name: string; hasPassword: boolean };
+  room: { id: string; name: string };
   error?: string;
 };
 
@@ -17,12 +16,7 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [password, setPassword] = useState("");
-  const [loginErr, setLoginErr] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
-  // Skip the auto-clear cookie cleanup when leaving for OAuth — we need
-  // the cookie to survive the round-trip back to /admin/[id].
-  const skipCleanupRef = useRef(false);
 
   async function refresh() {
     const res = await fetch(`/api/rooms/${roomId}/auth/status`, { cache: "no-store" });
@@ -37,27 +31,6 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
     setStatus(await res.json());
   }
 
-  // Best-effort clear of the room cookie when the admin leaves /admin/[id]
-  // so the modal asks for the password again on the next visit.
-  // Skipped when going through the Spotify OAuth flow (round-trip needs
-  // the cookie to survive).
-  useEffect(() => {
-    function clearRoomCookie() {
-      if (skipCleanupRef.current) return;
-      try {
-        fetch(`/api/rooms/${roomId}/login`, {
-          method: "DELETE",
-          keepalive: true
-        }).catch(() => {});
-      } catch {}
-    }
-    window.addEventListener("pagehide", clearRoomCookie);
-    return () => {
-      window.removeEventListener("pagehide", clearRoomCookie);
-      clearRoomCookie();
-    };
-  }, [roomId]);
-
   useEffect(() => {
     const url = new URL(window.location.href);
     const connected = url.searchParams.get("connected");
@@ -67,11 +40,9 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
       setError(
         err === "missing_spotify_credentials"
           ? "ยังไม่ได้ตั้งค่า SPOTIFY_CLIENT_ID/SECRET ใน Vercel env"
-          : err === "room_login_required"
-            ? "ต้องใส่รหัสผ่านห้องก่อน"
-            : err === "state_mismatch"
-              ? "OAuth state ไม่ตรง ลองใหม่อีกครั้ง"
-              : `Error: ${err}`
+          : err === "state_mismatch"
+            ? "OAuth state ไม่ตรง ลองใหม่อีกครั้ง"
+            : `Error: ${err}`
       );
     }
     if (connected || err) {
@@ -83,38 +54,7 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId]);
 
-  async function login(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setLoginErr(null);
-    try {
-      const res = await fetch(`/api/rooms/${roomId}/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password })
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setLoginErr(json.error ?? "Login failed");
-        return;
-      }
-      setPassword("");
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function logoutRoom() {
-    setBusy(true);
-    try {
-      await fetch(`/api/rooms/${roomId}/login`, { method: "DELETE" });
-      await refresh();
-    } finally { setBusy(false); }
-  }
-
   function connect() {
-    skipCleanupRef.current = true;
     window.location.href = `/api/rooms/${roomId}/auth/login`;
   }
 
@@ -155,43 +95,6 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
     return <div className="container"><div className="empty">{error ?? "Loading…"}</div></div>;
   }
 
-  // Password gate — only show admin tools after entering room password
-  if (!status.admin) {
-    return (
-      <div className="container">
-        <header className="topbar">
-          <div className="brand"><span className="brand-dot" /><span>{status.room.name}</span></div>
-          <a href="/admin" className="pill">← Dashboard</a>
-        </header>
-        <section className="admin-card">
-          <h2>🔒 ใส่รหัสผ่านห้องนี้</h2>
-          <p>ห้อง: <strong>{status.room.name}</strong> · ID: <code>{status.room.id}</code></p>
-          {status.room.hasPassword === false ? (
-            <p className="pill warn" style={{ display: "inline-flex" }}>
-              ห้องนี้ไม่มีรหัสผ่าน (legacy) — กดเข้าได้เลย
-            </p>
-          ) : null}
-          <form className="admin-row" onSubmit={login} style={{ marginTop: 12 }}>
-            <input
-              type="password"
-              className="input"
-              placeholder="Room password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoFocus
-              style={{ flex: 1, minWidth: 200 }}
-            />
-            <button className="btn primary" disabled={busy || !password}>
-              {busy ? "…" : "เข้าจัดการ"}
-            </button>
-          </form>
-          {loginErr ? <p style={{ color: "var(--danger)", marginTop: 8 }}>{loginErr}</p> : null}
-        </section>
-        {error ? <div className="toast error">{error}</div> : null}
-      </div>
-    );
-  }
-
   return (
     <div className="container">
       <header className="topbar">
@@ -208,7 +111,6 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
         <div className="admin-row" style={{ marginTop: 8 }}>
           <a className="btn" href={`/r/${roomId}`} target="_blank" rel="noreferrer">เปิดหน้าแขก ↗</a>
           <a className="btn" href={`/r/${roomId}/request`} target="_blank" rel="noreferrer">เปิดหน้าขอเพลง ↗</a>
-          <button className="btn" onClick={logoutRoom} disabled={busy}>ออกจากห้อง</button>
         </div>
       </section>
 
@@ -259,8 +161,6 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
 
       <BlocklistSection roomId={roomId} />
 
-      <ChangePasswordSection roomId={roomId} />
-
       <section className="admin-card">
         <h2 style={{ color: "var(--danger)" }}>⚠️ Danger zone</h2>
         <p>ลบห้องนี้พร้อม token, blocklist และข้อมูลทั้งหมด — ไม่สามารถกู้คืนได้</p>
@@ -272,71 +172,6 @@ export default function RoomAdminPage({ params }: { params: { roomId: string } }
       {message ? <div className="toast success">{message}</div> : null}
       {error ? <div className="toast error">{error}</div> : null}
     </div>
-  );
-}
-
-function ChangePasswordSection({ roomId }: { roomId: string }) {
-  const [newPwd, setNewPwd] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setErr(null);
-    setMsg(null);
-    if (newPwd.length < 4) { setErr("รหัสผ่านต้องอย่างน้อย 4 ตัวอักษร"); return; }
-    if (newPwd !== confirm) { setErr("รหัสผ่านยืนยันไม่ตรงกัน"); return; }
-    setBusy(true);
-    try {
-      const r = await fetch(`/api/rooms/${roomId}/login`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ newPassword: newPwd })
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        setErr(j.error ?? "Failed");
-        return;
-      }
-      setMsg("เปลี่ยนรหัสผ่านแล้ว ✓");
-      setNewPwd("");
-      setConfirm("");
-      setTimeout(() => setMsg(null), 3000);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="admin-card">
-      <h2>🔑 เปลี่ยนรหัสผ่านห้อง</h2>
-      <p>รหัสใหม่จะใช้สำหรับเข้าหน้าจัดการห้องนี้ครั้งถัดไป — session ปัจจุบันยังคงทำงานต่อ</p>
-      <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <input
-          type="password"
-          className="input"
-          placeholder="รหัสผ่านใหม่ (อย่างน้อย 4 ตัวอักษร)"
-          value={newPwd}
-          onChange={(e) => setNewPwd(e.target.value)}
-        />
-        <input
-          type="password"
-          className="input"
-          placeholder="ยืนยันรหัสผ่านใหม่"
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-        />
-        <div className="admin-row">
-          <button className="btn primary" disabled={busy || !newPwd || !confirm}>
-            {busy ? "…" : "เปลี่ยนรหัสผ่าน"}
-          </button>
-        </div>
-      </form>
-      {err ? <p style={{ color: "var(--danger)", marginTop: 8 }}>{err}</p> : null}
-      {msg ? <p className="pill ok" style={{ display: "inline-flex", marginTop: 8 }}>{msg}</p> : null}
-    </section>
   );
 }
 

@@ -1,11 +1,6 @@
 import { kv } from "@vercel/kv";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { StoredTokens } from "./tokenStore";
-
-function hashPassword(password: string): string {
-  const salt = process.env.SESSION_SECRET ?? "dev_secret_replace_me";
-  return createHmac("sha256", salt).update(password).digest("hex");
-}
 
 export function isKvConfigured(): boolean {
   return Boolean(
@@ -18,20 +13,12 @@ export type Room = {
   id: string;
   name: string;
   createdAt: number;
-  passwordHash?: string;
 };
 
-export type RoomPublic = Omit<Room, "passwordHash"> & {
-  hasPassword: boolean;
-};
+export type RoomPublic = Room;
 
 export function toRoomPublic(r: Room): RoomPublic {
-  return {
-    id: r.id,
-    name: r.name,
-    createdAt: r.createdAt,
-    hasPassword: !!r.passwordHash
-  };
+  return { id: r.id, name: r.name, createdAt: r.createdAt };
 }
 
 const ROOM_KEY = (id: string) => `room:${id}`;
@@ -63,15 +50,9 @@ export async function getRoom(id: string): Promise<Room | null> {
   return (await kv.get<Room>(ROOM_KEY(id))) ?? null;
 }
 
-export async function createRoom(name: string, password?: string): Promise<Room> {
+export async function createRoom(name: string): Promise<Room> {
   const trimmed = name.trim().slice(0, 60);
   if (!trimmed) throw new Error("Room name is required");
-  // Password is optional — if provided it must be at least 4 chars; if
-  // omitted the room has no passwordHash and anyone with the link can
-  // open the management page (no gate).
-  if (password && password.length > 0 && password.length < 4) {
-    throw new Error("Password must be at least 4 characters");
-  }
 
   let id = generateRoomId();
   for (let i = 0; i < 5; i++) {
@@ -79,33 +60,9 @@ export async function createRoom(name: string, password?: string): Promise<Room>
     if (!exists) break;
     id = generateRoomId();
   }
-  const room: Room = {
-    id,
-    name: trimmed,
-    createdAt: Date.now(),
-    ...(password && password.length > 0 ? { passwordHash: hashPassword(password) } : {})
-  };
+  const room: Room = { id, name: trimmed, createdAt: Date.now() };
   await Promise.all([kv.set(ROOM_KEY(id), room), kv.sadd(ROOMS_INDEX, id)]);
   return room;
-}
-
-export async function updateRoomPassword(id: string, newPassword: string): Promise<void> {
-  if (!newPassword || newPassword.length < 4) {
-    throw new Error("Password must be at least 4 characters");
-  }
-  const room = await getRoom(id);
-  if (!room) throw new Error("Room not found");
-  const updated: Room = { ...room, passwordHash: hashPassword(newPassword) };
-  await kv.set(ROOM_KEY(id), updated);
-}
-
-export async function verifyRoomPassword(id: string, password: string): Promise<boolean> {
-  const room = await getRoom(id);
-  if (!room) return false;
-  if (!room.passwordHash) return true;
-  const a = Buffer.from(hashPassword(password));
-  const b = Buffer.from(room.passwordHash);
-  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 export async function deleteRoom(id: string): Promise<void> {

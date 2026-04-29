@@ -1,12 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
 import { buildAuthorizeUrl, isSpotifyConfigured } from "@/lib/spotify";
-import { isRoomAdmin, OAUTH_STATE_COOKIE } from "@/lib/session";
+import { OAUTH_STATE_COOKIE } from "@/lib/session";
 import { getRoom } from "@/lib/rooms";
 
 export async function GET(req: NextRequest, { params }: { params: { roomId: string } }) {
   const roomId = params.roomId;
-if (!isRoomAdmin(roomId)) return NextResponse.redirect(new URL(`/admin/${roomId}?error=room_login_required`, req.url));
   const room = await getRoom(roomId);
   if (!room) return NextResponse.redirect(new URL("/admin?error=room_not_found", req.url));
   if (!isSpotifyConfigured()) {
