@@ -110,25 +110,44 @@ async function refreshAccessToken(refreshToken: string): Promise<StoredTokens> {
   };
 }
 
-async function getValidAccessTokenForRoom(roomId: string): Promise<string | null> {
+// Refresh well before Spotify's hard expiry so we don't race the boundary.
+const REFRESH_BUFFER_MS = 5 * 60_000; // 5 minutes
+
+async function getValidAccessTokenForRoom(
+  roomId: string,
+  forceRefresh = false
+): Promise<string | null> {
   const tokens = await getRoomTokens(roomId);
   if (!tokens) return null;
-  if (tokens.expires_at - Date.now() > 60_000 && tokens.access_token) return tokens.access_token;
-  const refreshed = await refreshAccessToken(tokens.refresh_token);
-  await setRoomTokens(roomId, refreshed);
-  return refreshed.access_token;
+  if (
+    !forceRefresh &&
+    tokens.access_token &&
+    tokens.expires_at - Date.now() > REFRESH_BUFFER_MS
+  ) {
+    return tokens.access_token;
+  }
+  try {
+    const refreshed = await refreshAccessToken(tokens.refresh_token);
+    await setRoomTokens(roomId, refreshed);
+    return refreshed.access_token;
+  } catch {
+    // Refresh failed — return null so caller surfaces a clean 401 instead
+    // of a 500 that breaks the UI.
+    return null;
+  }
 }
 
 export type SpotifyResult<T> =
   | { ok: true; status: number; data: T }
   | { ok: false; status: number; error: string };
 
-export async function spotifyApi<T>(
+async function callSpotify<T>(
   roomId: string,
   pathAndQuery: string,
-  init?: RequestInit
+  init: RequestInit | undefined,
+  forceRefresh: boolean
 ): Promise<SpotifyResult<T>> {
-  const token = await getValidAccessTokenForRoom(roomId);
+  const token = await getValidAccessTokenForRoom(roomId, forceRefresh);
   if (!token) return { ok: false, status: 401, error: "Room is not connected to Spotify" };
 
   const url = pathAndQuery.startsWith("http") ? pathAndQuery : `${SPOTIFY_API}${pathAndQuery}`;
@@ -149,6 +168,21 @@ export async function spotifyApi<T>(
     return { ok: false, status: res.status, error: message };
   }
   return { ok: true, status: res.status, data: data as T };
+}
+
+export async function spotifyApi<T>(
+  roomId: string,
+  pathAndQuery: string,
+  init?: RequestInit
+): Promise<SpotifyResult<T>> {
+  const first = await callSpotify<T>(roomId, pathAndQuery, init, false);
+  // If Spotify itself rejects with 401 ("access token expired" or similar),
+  // the cached token outlived its real lifetime — force a refresh and try
+  // once more before giving up.
+  if (!first.ok && first.status === 401) {
+    return await callSpotify<T>(roomId, pathAndQuery, init, true);
+  }
+  return first;
 }
 
 function safeJson(text: string): unknown {
