@@ -161,6 +161,34 @@ export async function removeBlockedArtist(id: string, artist: string): Promise<v
   await kv.srem(ROOM_BLOCKLIST_KEY(id), artist.trim().toLowerCase());
 }
 
+// Global blocklist — applies on top of every room's local list.
+const GLOBAL_BLOCKLIST_KEY = "global:blocklist";
+
+export async function getGlobalBlockedArtists(): Promise<string[]> {
+  const items = (await kv.smembers<string[]>(GLOBAL_BLOCKLIST_KEY)) ?? [];
+  return items.sort();
+}
+
+export async function addGlobalBlockedArtist(artist: string): Promise<void> {
+  const norm = artist.trim().toLowerCase();
+  if (!norm) throw new Error("Artist name required");
+  if (norm.length > 100) throw new Error("Artist name too long");
+  await kv.sadd(GLOBAL_BLOCKLIST_KEY, norm);
+}
+
+export async function removeGlobalBlockedArtist(artist: string): Promise<void> {
+  await kv.srem(GLOBAL_BLOCKLIST_KEY, artist.trim().toLowerCase());
+}
+
+// Effective set for playback enforcement: union of room + global lists.
+export async function getEffectiveBlockedArtists(id: string): Promise<string[]> {
+  const [room, global] = await Promise.all([
+    getBlockedArtists(id),
+    getGlobalBlockedArtists()
+  ]);
+  return Array.from(new Set([...room, ...global])).sort();
+}
+
 export async function getRoomTokens(id: string): Promise<StoredTokens | null> {
   return (await kv.get<StoredTokens>(ROOM_TOKENS_KEY(id))) ?? null;
 }

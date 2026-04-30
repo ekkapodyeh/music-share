@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { spotifyApi } from "@/lib/spotify";
-import { getBlockedArtists } from "@/lib/rooms";
+import { getEffectiveBlockedArtists } from "@/lib/rooms";
 
 type Action = "next" | "previous" | "pause" | "play";
 
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest, { params }: { params: { roomId: str
   // Protected-artists guard — when the currently playing track is by a
   // protected artist, every playback control (next/previous/pause/play)
   // is rejected.
-  const protectedArtists = await getBlockedArtists(params.roomId);
+  const protectedArtists = await getEffectiveBlockedArtists(params.roomId);
   if (protectedArtists.length > 0) {
     const cp = await spotifyApi<CurrentlyPlaying>(params.roomId, "/me/player/currently-playing");
     if (cp.ok && cp.status !== 204 && cp.data?.item) {

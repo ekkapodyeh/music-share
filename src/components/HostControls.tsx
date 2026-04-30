@@ -17,7 +17,7 @@ export function HostControls({ roomId, isPlaying, currentArtists, onAction }: Pr
   useEffect(() => {
     fetch(`/api/rooms/${roomId}/blocklist`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => setProtectedList(j?.artists ?? []))
+      .then((j) => setProtectedList([...(j?.artists ?? []), ...(j?.globalArtists ?? [])]))
       .catch(() => {});
   }, [roomId]);
 
@@ -27,7 +27,7 @@ export function HostControls({ roomId, isPlaying, currentArtists, onAction }: Pr
     if (!currentArtists) return;
     fetch(`/api/rooms/${roomId}/blocklist`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => setProtectedList(j?.artists ?? []))
+      .then((j) => setProtectedList([...(j?.artists ?? []), ...(j?.globalArtists ?? [])]))
       .catch(() => {});
   }, [roomId, currentArtists]);
 

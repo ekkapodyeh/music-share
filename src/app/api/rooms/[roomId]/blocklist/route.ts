@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   addBlockedArtist,
   getBlockedArtists,
+  getGlobalBlockedArtists,
   getRoom,
   removeBlockedArtist
 } from "@/lib/rooms";
@@ -17,8 +18,11 @@ async function requireAdmin(roomId: string): Promise<NextResponse | null> {
 }
 
 export async function GET(_req: Request, { params }: { params: { roomId: string } }) {
-  const artists = await getBlockedArtists(params.roomId);
-  return NextResponse.json({ artists });
+  const [artists, globalArtists] = await Promise.all([
+    getBlockedArtists(params.roomId),
+    getGlobalBlockedArtists()
+  ]);
+  return NextResponse.json({ artists, globalArtists });
 }
 
 export async function POST(req: NextRequest, { params }: { params: { roomId: string } }) {
