@@ -8,6 +8,7 @@ export default async function RoomRequestPage({ params }: { params: { roomId: st
   const room = await getRoom(params.roomId);
   if (!room) notFound();
   const tokens = await getRoomTokens(params.roomId);
+  console.log(`[request] roomId=${params.roomId} tokens=${tokens ? "found" : "null"}`);
   if (!tokens) redirect(`/r/${params.roomId}`);
   return <RequestUI roomId={room.id} roomName={room.name} />;
 }
