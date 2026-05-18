@@ -84,3 +84,4 @@ npm run dev
 - Next.js 14 (App Router) + TypeScript
 - `@vercel/kv` (Upstash Redis) สำหรับ storage
 - Spotify Web API (OAuth Authorization Code + auto-refresh)
+# Music
